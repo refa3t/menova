@@ -1,11 +1,11 @@
-import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:flutter/foundation.dart';
+import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Product events for the limited trial (P1-H07): open product, add to
 /// cart, start checkout, order placed, and errors. Never carries personal
 /// data (no name, phone or address).
 abstract interface class Analytics {
+  /// Records [name] with [params]. Never throws: a lost event is dropped.
   void event(String name, [Map<String, Object> params = const {}]);
 }
 
@@ -17,21 +17,6 @@ class NoAnalytics implements Analytics {
   void event(String name, [Map<String, Object> params = const {}]) {}
 }
 
-/// Google Analytics for Firebase (GA4 recommended event names where they
-/// exist, so the standard funnel reports work).
-class FirebaseAppAnalytics implements Analytics {
-  FirebaseAppAnalytics(this._analytics);
-
-  final FirebaseAnalytics _analytics;
-
-  @override
-  void event(String name, [Map<String, Object> params = const {}]) {
-    _analytics.logEvent(name: name, parameters: params).catchError((Object e) {
-      debugPrint('analytics: $name not sent: $e');
-    });
-  }
-}
-
 final analyticsProvider = Provider<Analytics>((ref) => const NoAnalytics());
 
 /// Event names and helpers, in one place.
@@ -41,6 +26,22 @@ abstract final class AppEvents {
   static Map<String, Object> item(String productId, String categoryId) => {
     'item_id': productId,
     'item_category': categoryId,
+  };
+
+  /// The `purchase` parameters for [orderId]. [order] is known when this
+  /// device just built it, and gives the value.
+  static Map<String, Object> purchase(String orderId, Order? order) => {
+    'transaction_id': orderId,
+    'currency': currency,
+    if (order != null) ...{
+      'value': pounds(order.total),
+      'shipping': pounds(order.deliveryFee),
+      'fulfillment': order.customer.fulfillment.name,
+      if (order.offer case final o?) ...{
+        'coupon': o.code ?? o.name,
+        'discount': pounds(order.discount),
+      },
+    },
   };
 
   /// Money in pounds, as GA4 expects a decimal value.
