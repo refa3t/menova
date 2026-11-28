@@ -1,9 +1,9 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/strings/app_strings.dart';
+import '../features/auth/data/firebase_staff_auth.dart';
 import '../features/auth/domain/staff_access.dart';
 import '../features/auth/presentation/auth_providers.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -63,11 +63,11 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class _Denied extends StatelessWidget {
+class _Denied extends ConsumerWidget {
   const _Denied();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       body: Center(
         child: Column(
@@ -76,7 +76,7 @@ class _Denied extends StatelessWidget {
             const Text(AppStrings.noAccess),
             const SizedBox(height: 12),
             OutlinedButton(
-              onPressed: FirebaseAuth.instance.signOut,
+              onPressed: ref.read(staffAuthProvider).signOut,
               child: const Text(AppStrings.signOut),
             ),
           ],
