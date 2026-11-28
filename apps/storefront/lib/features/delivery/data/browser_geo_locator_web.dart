@@ -4,9 +4,11 @@ import 'dart:js_interop';
 import 'package:core/core.dart';
 import 'package:web/web.dart' as web;
 
-import 'geo_locator.dart';
+import '../domain/delivery_services.dart';
 
 class BrowserGeoLocator implements GeoLocator {
+  const BrowserGeoLocator();
+
   @override
   Future<LatLng> current() {
     final done = Completer<LatLng>();

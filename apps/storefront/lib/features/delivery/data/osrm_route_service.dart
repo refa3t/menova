@@ -3,11 +3,7 @@ import 'dart:convert';
 import 'package:core/core.dart';
 import 'package:http/http.dart' as http;
 
-/// Road distance between two points.
-abstract interface class RouteService {
-  /// Driving distance in meters. Throws on any failure.
-  Future<int> roadMeters(LatLng from, LatLng to);
-}
+import '../domain/delivery_services.dart';
 
 /// OSRM (OpenStreetMap routing): free, no API key (owner decision).
 /// The public server is fair-use; move to a self-hosted OSRM if volume

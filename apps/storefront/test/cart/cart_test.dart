@@ -1,11 +1,13 @@
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storefront/core/storage/storage_providers.dart';
 import 'package:storefront/features/cart/domain/cart.dart';
 import 'package:storefront/features/cart/domain/cart_line_view.dart';
 import 'package:storefront/features/cart/presentation/cart_providers.dart';
 import 'package:storefront/features/menu/domain/menu.dart';
+
+import '../helpers/fakes.dart';
 
 // TEMP fixtures, not owner data.
 const def = CategoryDefinition(
@@ -67,33 +69,32 @@ Selection sel(Map<String, int> q) => Selection(
 );
 
 void main() {
-  Future<ProviderContainer> container() async {
-    final prefs = await SharedPreferences.getInstance();
-    return ProviderContainer(
-      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-    );
-  }
+  late InMemoryKeyValueStore store;
 
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  ProviderContainer container() => ProviderContainer(
+    overrides: [keyValueStoreProvider.overrideWithValue(store)],
+  );
 
-  test('cart survives a reload (P1-E03)', () async {
-    final first = await container();
+  setUp(() => store = InMemoryKeyValueStore());
+
+  test('cart survives a reload (P1-E03)', () {
+    final first = container();
     first.read(cartProvider.notifier).add(sel({'cheese': 1}), qty: 2);
     first.dispose();
-    final second = await container();
+    final second = container();
     addTearDown(second.dispose);
     expect(second.read(cartProvider).itemCount, 2);
   });
 
-  test('a corrupt saved cart yields an empty cart', () async {
-    SharedPreferences.setMockInitialValues({'cart.v1': '{not json'});
-    final c = await container();
+  test('a corrupt saved cart yields an empty cart', () {
+    store = InMemoryKeyValueStore({'cart.v1': '{not json'});
+    final c = container();
     addTearDown(c.dispose);
     expect(c.read(cartProvider).lines, isEmpty);
   });
 
-  test('add is one atomic step and replace keeps the same line', () async {
-    final c = await container();
+  test('add is one atomic step and replace keeps the same line', () {
+    final c = container();
     addTearDown(c.dispose);
     final cart = c.read(cartProvider.notifier);
     final id = cart.add(sel({'cheese': 1, 'olive': 1}));
@@ -105,8 +106,8 @@ void main() {
     expect(lines.single.selection.qtyOf('olive'), 0);
   });
 
-  test('the same product with the same choices adds to its quantity', () async {
-    final c = await container();
+  test('the same product with the same choices adds to its quantity', () {
+    final c = container();
     addTearDown(c.dispose);
     final cart = c.read(cartProvider.notifier);
     final first = cart.add(sel({'cheese': 2}));
@@ -127,6 +128,23 @@ void main() {
     expect(cart.lines, hasLength(1));
     expect(cart.lines.single.lineId, 'a');
     expect(cart.lines.single.qty, 3);
+  });
+
+  test('cart totals count priced lines, or only orderable ones', () {
+    final m = menu(pepperAvailable: false);
+    final views = [
+      for (final l
+          in Cart.empty
+              .add(CartLine(lineId: 'a', selection: sel({'cheese': 1}), qty: 1))
+              .add(CartLine(lineId: 'b', selection: sel({'pepper': 1}), qty: 1))
+              .lines)
+        CartLineView.resolve(l, m),
+    ];
+    final a = views.first.price!.total;
+    final b = views.last.price!.total;
+    expect(views.last.available, isFalse);
+    expect(CartLineView.pricedTotal(views), a + b);
+    expect(CartLineView.availableTotal(views), a);
   });
 
   test('qty below one removes the line', () {
