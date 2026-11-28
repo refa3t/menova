@@ -14,6 +14,9 @@ class NotesField extends StatefulWidget {
 }
 
 class _NotesFieldState extends State<NotesField> {
+  /// The longest note a guest can write (P1-C06).
+  static const _maxLength = 200;
+
   late final _controller = TextEditingController(text: widget.initial);
 
   @override
@@ -34,7 +37,7 @@ class _NotesFieldState extends State<NotesField> {
     return TextField(
       controller: _controller,
       onChanged: widget.onChanged,
-      maxLength: 200,
+      maxLength: _maxLength,
       minLines: 1,
       maxLines: 3,
       decoration: InputDecoration(

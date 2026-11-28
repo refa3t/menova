@@ -129,9 +129,9 @@ class _Tile extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (data.priceLabel != null)
+                    if (data.priceLabel case final label?)
                       Text(
-                        data.priceLabel!,
+                        label,
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.primary,
