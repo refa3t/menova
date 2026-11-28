@@ -2,17 +2,22 @@
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storefront/core/storage/storage_providers.dart';
 import 'package:storefront/features/cart/presentation/cart_providers.dart';
-import 'package:storefront/features/checkout/data/order_submitter.dart';
+import 'package:storefront/features/checkout/domain/order_gateway.dart';
+import 'package:storefront/features/checkout/domain/price_diff.dart';
 import 'package:storefront/features/checkout/presentation/checkout_controller.dart';
+import 'package:storefront/features/checkout/presentation/checkout_providers.dart';
+import 'package:storefront/features/checkout/presentation/checkout_state.dart';
 import 'package:storefront/features/menu/domain/menu.dart';
 import 'package:storefront/features/menu/presentation/menu_providers.dart';
 import 'package:storefront/features/offers/domain/cart_offer.dart';
+import 'package:storefront/features/offers/presentation/offers_providers.dart';
 
 import '../cart/cart_test.dart' show def, product, sel;
+import '../helpers/fakes.dart';
 
-/// In-memory server with the transaction semantics of OrderSubmitter.
+/// In-memory server with the transaction semantics of FirestoreOrderGateway.
 class FakeGateway implements OrderGateway {
   final orders = <String, Order>{};
   int submits = 0;
@@ -97,9 +102,7 @@ const guest = GuestCustomer(
 );
 
 class Harness {
-  Harness(this.prefs);
-
-  final SharedPreferences prefs;
+  final store = InMemoryKeyValueStore();
   final gateway = FakeGateway();
   Menu shown = menuWith();
   Menu fresh = menuWith();
@@ -108,11 +111,11 @@ class Harness {
   List<Offer> offers = const [];
   late final ProviderContainer c = ProviderContainer(
     overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
+      keyValueStoreProvider.overrideWithValue(store),
       menuProvider.overrideWith((ref) async => shown),
       freshMenuProvider.overrideWithValue(() async => fresh),
       freshOffersProvider.overrideWithValue(() async => offers),
-      guestUidProvider.overrideWithValue(() async => 'guest-1'),
+      guestIdentityProvider.overrideWithValue(const FakeGuestIdentity()),
       orderGatewayProvider.overrideWithValue(gateway),
     ],
   );
@@ -134,8 +137,7 @@ void main() {
   late Harness h;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    h = Harness(await SharedPreferences.getInstance());
+    h = Harness();
     await h.start();
   });
   tearDown(() => h.c.dispose());
@@ -293,7 +295,7 @@ void main() {
       await h.confirm(shownOffer: (offer: tenPercent, discount: 1200));
       final state = h.state as CheckoutPriceChanged;
       final diff = state.diffs.single;
-      expect(diff.lineId, CheckoutController.discountLineId);
+      expect(diff.lineId, PriceDiff.discountLineId);
       expect((diff.shown, diff.current), (1200, 0));
       expect(h.gateway.submits, 0);
     });

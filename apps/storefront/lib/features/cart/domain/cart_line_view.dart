@@ -40,56 +40,57 @@ class CartLineView {
   final PriceBreakdown? price;
 
   static CartLineView resolve(CartLine line, Menu menu) {
+    final found = menu.findProduct(line.selection.productId);
+    if (found == null) return CartLineView(line: line, available: false);
+    final (:category, :product) = found;
     final s = line.selection;
-    for (final c in menu.categories) {
-      for (final p in c.products) {
-        if (p.id != s.productId) continue;
-        final def = c.definition;
-        String name(String id) => menu.ingredients[id] == null
-            ? id
-            : AppStrings.localized(
-                menu.ingredients[id]!.name,
-                menu.ingredients[id]!.names,
-              );
-        PriceBreakdown? price;
-        try {
-          price = priceItem(
-            definition: def,
-            product: p,
-            ingredients: menu.ingredients,
-            selection: s,
-            itemQty: line.qty,
-          );
-        } on PricingException {
-          price = null;
-        }
-        final extras = s.extras(p.defaults);
-        final unavailable = extras.keys.any(
-          (id) => !menu.ingredientAvailable(id),
-        );
-        return CartLineView(
-          line: line,
-          available: price != null && !unavailable,
-          category: c,
-          product: p,
-          sizeName: [
-            for (final x in def.sizes)
-              if (x.id == s.sizeId) AppStrings.localized(x.name, x.names),
-          ].firstOrNull,
-          optionNames: [
-            for (final g in def.optionGroups)
-              // Show only real choices, not the default of a 1-choice group.
-              if (g.choices.length > 1)
-                if (g.choices.where((c) => c.id == s.options[g.id]).firstOrNull
-                    case final choice?)
-                  AppStrings.localized(choice.name, choice.names),
-          ],
-          extras: [for (final e in extras.entries) (name(e.key), e.value)],
-          removed: [for (final id in s.removed(p.defaults)) name(id)],
-          price: price,
-        );
-      }
+    final def = category.definition;
+    String name(String id) => switch (menu.ingredients[id]) {
+      final i? => AppStrings.localized(i.name, i.names),
+      null => id,
+    };
+    PriceBreakdown? price;
+    try {
+      price = priceItem(
+        definition: def,
+        product: product,
+        ingredients: menu.ingredients,
+        selection: s,
+        itemQty: line.qty,
+      );
+    } on PricingException {
+      price = null;
     }
-    return CartLineView(line: line, available: false);
+    final extras = s.extras(product.defaults);
+    final unavailable = extras.keys.any((id) => !menu.ingredientAvailable(id));
+    return CartLineView(
+      line: line,
+      available: price != null && !unavailable,
+      category: category,
+      product: product,
+      sizeName: [
+        for (final x in def.sizes)
+          if (x.id == s.sizeId) AppStrings.localized(x.name, x.names),
+      ].firstOrNull,
+      optionNames: [
+        for (final g in def.optionGroups)
+          // Show only real choices, not the default of a 1-choice group.
+          if (g.choices.length > 1)
+            if (g.choices.where((c) => c.id == s.options[g.id]).firstOrNull
+                case final choice?)
+              AppStrings.localized(choice.name, choice.names),
+      ],
+      extras: [for (final e in extras.entries) (name(e.key), e.value)],
+      removed: [for (final id in s.removed(product.defaults)) name(id)],
+      price: price,
+    );
   }
+
+  /// The sum of the priced lines (an unpriceable line counts for nothing).
+  static Piasters pricedTotal(Iterable<CartLineView> views) =>
+      views.fold(0, (sum, v) => sum + (v.price?.total ?? 0));
+
+  /// The sum of the lines that can be ordered now.
+  static Piasters availableTotal(Iterable<CartLineView> views) =>
+      views.fold(0, (sum, v) => sum + (v.available ? v.price!.total : 0));
 }

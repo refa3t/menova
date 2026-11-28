@@ -1,109 +1,42 @@
-import 'dart:convert';
-import 'dart:math';
-
-import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:core/core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pricing/pricing.dart';
 
 import '../../../core/analytics/analytics.dart';
+import '../../../core/time/clock.dart';
 import '../../cart/presentation/cart_providers.dart';
 import '../../delivery/presentation/delivery_controller.dart';
+import '../../delivery/presentation/delivery_providers.dart';
 import '../../menu/domain/menu.dart';
 import '../../menu/presentation/menu_providers.dart';
 import '../../offers/domain/cart_offer.dart';
 import '../../offers/presentation/offers_providers.dart';
-import '../data/order_submitter.dart';
 import '../domain/order_builder.dart';
-
-/// Checkout states (CLAUDE.md 5.2 and its UI states).
-sealed class CheckoutState {
-  const CheckoutState();
-}
-
-class CheckoutIdle extends CheckoutState {
-  const CheckoutIdle();
-}
-
-/// Sending; the confirm button is locked (scenario 6).
-class CheckoutSending extends CheckoutState {
-  const CheckoutSending({required this.checking});
-
-  /// True when re-asking about an earlier, unconfirmed attempt.
-  final bool checking;
-}
-
-/// "بانتظار الإرسال": not confirmed; retry reuses the same request id.
-class CheckoutPending extends CheckoutState {
-  const CheckoutPending();
-}
-
-/// Prices or availability changed (scenarios 4 and 9).
-class CheckoutPriceChanged extends CheckoutState {
-  const CheckoutPriceChanged(this.diffs);
-  final List<PriceDiff> diffs;
-}
-
-class CheckoutConflict extends CheckoutState {
-  const CheckoutConflict();
-}
-
-class CheckoutDone extends CheckoutState {
-  const CheckoutDone(this.orderId);
-  final String orderId;
-}
-
-/// Who the guest is (Anonymous Auth). Overridable in tests.
-final guestUidProvider = Provider<Future<String> Function()>(
-  (ref) => () async {
-    final auth = FirebaseAuth.instance;
-    final user = auth.currentUser ?? (await auth.signInAnonymously()).user;
-    return user!.uid;
-  },
-);
-
-final orderGatewayProvider = Provider<OrderGateway>(
-  (ref) => OrderSubmitter(FirebaseFirestore.instance),
-);
-
-/// Fresh menu straight from the server (never the cache) for re-pricing.
-final freshMenuProvider = Provider<Future<Menu> Function()>(
-  (ref) =>
-      () => ref.read(menuRepositoryProvider).load(fromServer: true),
-);
-
-/// The live automatic offers and the guest's coupon straight from the
-/// server (never the cache), to check the discount again (P3-09).
-final freshOffersProvider = Provider<Future<List<Offer>> Function()>(
-  (ref) => () async {
-    final repo = ref.read(offersRepositoryProvider);
-    final code = couponOf(ref.read(couponProvider))?.code;
-    return [
-      ...await repo.activeFromServer(),
-      if (code != null) ?await repo.coupon(code, fromServer: true),
-    ];
-  },
-);
+import '../domain/order_gateway.dart';
+import '../domain/price_diff.dart';
+import 'checkout_providers.dart';
+import 'checkout_state.dart';
 
 final checkoutProvider =
     NotifierProvider.autoDispose<CheckoutController, CheckoutState>(
       CheckoutController.new,
     );
 
-class CheckoutController extends Notifier<CheckoutState> {
-  static const _requestKey = 'pendingRequest.v1';
-  final _random = Random.secure();
+/// What is read fresh from the server before an order is sent.
+typedef _Fresh = ({
+  String uid,
+  Menu menu,
+  List<Offer> offers,
+  StoreSettings? settings,
+});
 
+/// Sends the guest's order once (CLAUDE.md 5.2): re-prices the cart, the
+/// delivery fee and the offer against fresh data, then writes the order
+/// with one request id per cart content.
+class CheckoutController extends Notifier<CheckoutState> {
   @override
   CheckoutState build() => const CheckoutIdle();
-
-  /// Line id of the delivery fee in a [PriceDiff].
-  static const deliveryLineId = 'delivery';
-
-  /// Line id of the offer's discount in a [PriceDiff] (P3-09).
-  static const discountLineId = 'discount';
 
   /// [shownDeliveryFee] is the fee the guest saw and [shownOffer] the
   /// discount; both are checked against fresh data before sending, like
@@ -118,37 +51,12 @@ class CheckoutController extends Notifier<CheckoutState> {
     final checking = state is CheckoutPending;
     state = CheckoutSending(checking: checking);
 
-    // Scenario 2/7: an earlier attempt may have been created and its reply
-    // lost. Ask first; if it exists, it stands at its frozen prices.
-    final pending = _savedRequest();
-    if (checking && pending != null) {
-      try {
-        final hash = await ref.read(orderGatewayProvider).find(pending.id);
-        if (hash != null && hash == pending.hash) {
-          _complete(pending.id);
-          return;
-        }
-      } on Object {
-        state = const CheckoutPending();
-        return;
-      }
-    }
+    if (checking && await _foundEarlierAttempt()) return;
 
     final cart = ref.read(cartProvider);
     final shown = ref.read(menuProvider).value;
-    final Menu fresh;
-    final String uid;
-    final List<Offer> offers;
-    StoreSettings? settings;
-    try {
-      uid = await ref.read(guestUidProvider)();
-      fresh = await ref.read(freshMenuProvider)();
-      offers = await ref.read(freshOffersProvider)();
-      if (customer.fulfillment == Fulfillment.delivery) {
-        settings = await ref.read(storeSettingsLoaderProvider)();
-      }
-    } on Object catch (e) {
-      debugPrint('checkout: before send failed: $e');
+    final fresh = await _loadFresh(customer.fulfillment);
+    if (fresh == null) {
       state = const CheckoutPending(); // Offline before reaching the server.
       return;
     }
@@ -156,23 +64,13 @@ class CheckoutController extends Notifier<CheckoutState> {
     // Scenario 4: never confirm an order at an old price.
     final diffs = shown == null
         ? <PriceDiff>[]
-        : OrderBuilder.diff(cart, shown, fresh);
+        : OrderBuilder.diff(cart, shown, fresh.menu);
     var fee = 0;
-    if (settings != null) {
-      int? current;
-      try {
-        current = deliveryFee(customer.distanceMeters ?? -1, settings.delivery);
-      } on PricingException {
-        current = null;
-      }
+    if (fresh.settings case final settings?) {
+      final current = _currentDeliveryFee(customer, settings);
       if (current != shownDeliveryFee) {
         diffs.add(
-          PriceDiff(
-            lineId: deliveryLineId,
-            productName: deliveryLineId,
-            shown: shownDeliveryFee,
-            current: current,
-          ),
+          PriceDiff.delivery(shown: shownDeliveryFee, current: current),
         );
       }
       fee = current ?? 0;
@@ -184,40 +82,40 @@ class CheckoutController extends Notifier<CheckoutState> {
 
     final List<OrderItem> items;
     try {
-      items = OrderBuilder.items(cart, fresh);
+      items = OrderBuilder.items(cart, fresh.menu);
     } on OrderBuildException {
-      state = CheckoutPriceChanged(OrderBuilder.diff(cart, fresh, fresh));
+      state = CheckoutPriceChanged(
+        OrderBuilder.diff(cart, fresh.menu, fresh.menu),
+      );
       return;
     }
 
     // P3-09: the one offer and its discount, checked again like a price.
-    final now = DateTime.now();
+    final now = ref.read(clockProvider).now();
     final offer = bestOffer(
-      offers,
+      fresh.offers,
       OfferBasis.of(items, deliveryFee: fee, atMs: now.millisecondsSinceEpoch),
     );
     if (offer?.offer.id != shownOffer?.offer.id ||
         offer?.discount != shownOffer?.discount) {
-      _syncCoupon(offers);
+      _syncCoupon(fresh.offers);
       state = CheckoutPriceChanged([
-        PriceDiff(
-          lineId: discountLineId,
-          productName: discountLineId,
+        PriceDiff.discount(
           shown: shownOffer?.discount ?? 0,
           current: offer?.discount ?? 0,
         ),
       ]);
       return;
     }
+
     final hash = OrderBuilder.payloadHash(
       items: items,
       customer: customer,
       notes: notes,
     );
-    final requestId = _requestIdFor(hash);
     final order = OrderBuilder.build(
-      requestId: requestId,
-      customerUid: uid,
+      requestId: ref.read(pendingRequestStoreProvider).idFor(hash),
+      customerUid: fresh.uid,
       items: items,
       customer: customer,
       notes: notes,
@@ -225,7 +123,51 @@ class CheckoutController extends Notifier<CheckoutState> {
       deliveryFee: fee,
       offer: offer,
     );
+    await _send(order);
+  }
 
+  /// Scenario 2/7: an earlier attempt may have been created and its reply
+  /// lost. Asks first; if it exists, it stands at its frozen prices. True
+  /// when the checkout is settled (found, or still unreachable).
+  Future<bool> _foundEarlierAttempt() async {
+    final pending = ref.read(pendingRequestStoreProvider).load();
+    if (pending == null) return false;
+    try {
+      final hash = await ref.read(orderGatewayProvider).find(pending.id);
+      if (hash == null || hash != pending.hash) return false;
+      _complete(pending.id);
+    } on Object {
+      state = const CheckoutPending();
+    }
+    return true;
+  }
+
+  /// Null when the server cannot be reached.
+  Future<_Fresh?> _loadFresh(Fulfillment fulfillment) async {
+    try {
+      final uid = await ref.read(guestIdentityProvider).uid();
+      final menu = await ref.read(freshMenuProvider)();
+      final offers = await ref.read(freshOffersProvider)();
+      final settings = fulfillment == Fulfillment.delivery
+          ? await ref.read(storeSettingsRepositoryProvider).load()
+          : null;
+      return (uid: uid, menu: menu, offers: offers, settings: settings);
+    } on Object catch (e) {
+      debugPrint('checkout: before send failed: $e');
+      return null;
+    }
+  }
+
+  /// The fee for the guest's distance now, or null when out of range.
+  int? _currentDeliveryFee(GuestCustomer customer, StoreSettings settings) {
+    try {
+      return deliveryFee(customer.distanceMeters ?? -1, settings.delivery);
+    } on PricingException {
+      return null;
+    }
+  }
+
+  Future<void> _send(Order order) async {
     final result = await ref.read(orderGatewayProvider).submit(order);
     switch (result) {
       case Submitted(:final orderId):
@@ -233,7 +175,8 @@ class CheckoutController extends Notifier<CheckoutState> {
       case NotConfirmed():
         state = const CheckoutPending();
       case Conflict():
-        _clearRequest(); // The next attempt gets a fresh id.
+        // The next attempt gets a fresh id.
+        ref.read(pendingRequestStoreProvider).clear();
         state = const CheckoutConflict();
       case OfferUnavailable():
         // The offer was refused meanwhile: nothing was written. Read the
@@ -242,12 +185,7 @@ class CheckoutController extends Notifier<CheckoutState> {
         final code = couponOf(ref.read(couponProvider))?.code;
         if (code != null) ref.read(couponProvider.notifier).apply(code);
         state = CheckoutPriceChanged([
-          PriceDiff(
-            lineId: discountLineId,
-            productName: discountLineId,
-            shown: offer?.discount ?? 0,
-            current: 0,
-          ),
+          PriceDiff.discount(shown: order.discount, current: 0),
         ]);
     }
   }
@@ -277,57 +215,12 @@ class CheckoutController extends Notifier<CheckoutState> {
   /// path confirmed it (first send, or a retry that found it). [order] is
   /// known when this device just built it, and gives the value.
   void _complete(String orderId, {Order? order}) {
-    ref.read(analyticsProvider).event('purchase', {
-      'transaction_id': orderId,
-      'currency': AppEvents.currency,
-      if (order != null) ...{
-        'value': AppEvents.pounds(order.total),
-        'shipping': AppEvents.pounds(order.deliveryFee),
-        'fulfillment': order.customer.fulfillment.name,
-        if (order.offer case final o?) ...{
-          'coupon': o.code ?? o.name,
-          'discount': AppEvents.pounds(order.discount),
-        },
-      },
-    });
-    _clearRequest();
+    ref
+        .read(analyticsProvider)
+        .event('purchase', AppEvents.purchase(orderId, order));
+    ref.read(pendingRequestStoreProvider).clear();
     ref.read(cartProvider.notifier).clear();
     ref.read(couponProvider.notifier).clear();
     state = CheckoutDone(orderId);
   }
-
-  ({String id, String hash})? _savedRequest() {
-    final raw = ref.read(sharedPreferencesProvider).getString(_requestKey);
-    if (raw == null) return null;
-    try {
-      final saved = jsonDecode(raw) as Map<String, dynamic>;
-      return (id: saved['requestId'] as String, hash: saved['hash'] as String);
-    } on Object {
-      return null;
-    }
-  }
-
-  /// One request id per cart content, kept on the device so a re-confirm
-  /// after a lost reply finds the existing order instead of a duplicate.
-  String _requestIdFor(String hash) {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final raw = prefs.getString(_requestKey);
-    if (raw != null) {
-      try {
-        final saved = jsonDecode(raw) as Map<String, dynamic>;
-        if (saved['hash'] == hash) return saved['requestId'] as String;
-      } on Object {
-        // Corrupt entry: replace it.
-      }
-    }
-    final id = List.generate(
-      20,
-      (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[_random.nextInt(36)],
-    ).join();
-    prefs.setString(_requestKey, jsonEncode({'hash': hash, 'requestId': id}));
-    return id;
-  }
-
-  void _clearRequest() =>
-      ref.read(sharedPreferencesProvider).remove(_requestKey);
 }
