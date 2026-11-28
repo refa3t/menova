@@ -1,6 +1,7 @@
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:storefront/core/time/clock.dart';
 import 'package:storefront/features/builder/presentation/builder_providers.dart';
 import 'package:storefront/features/cart/domain/cart.dart';
 import 'package:storefront/features/cart/domain/cart_line_view.dart';
@@ -9,6 +10,7 @@ import 'package:storefront/features/menu/domain/menu.dart';
 import 'package:storefront/features/menu/presentation/menu_providers.dart';
 
 import '../cart/cart_test.dart' show def, ing, product, sel;
+import '../helpers/fakes.dart';
 
 // «إيقاف لنهاية اليوم»: a record stopped until a time is unavailable before
 // it and comes back by itself after, without a reload.
@@ -85,8 +87,10 @@ void main() {
   });
 
   test('the builder keeps what the guest built when the clock moves', () async {
+    final clock = FixedClock(now);
     final c = ProviderContainer(
       overrides: [
+        clockProvider.overrideWithValue(clock),
         menuSourceProvider.overrideWith(
           (ref) async => source(pepperUntilMs: until),
         ),
@@ -100,9 +104,11 @@ void main() {
     addTearDown(sub.close);
     expect(c.read(builderProvider(key).notifier).add('cheese'), isNull);
     expect(c.read(builderProvider(key)).canAdd('pepper'), isFalse);
+    clock.time = dayEnd;
     c.read(availabilityClockProvider.notifier).tick();
     await c.read(menuProvider.future);
     expect(c.read(builderProvider(key)).qtyOf('cheese'), 2);
+    expect(c.read(builderProvider(key)).canAdd('pepper'), isTrue);
   });
 
   test('the shown menu updates by itself when the time passes', () async {

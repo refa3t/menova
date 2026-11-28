@@ -1,25 +1,11 @@
-import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pricing/pricing.dart';
 
-import '../data/geo_locator.dart';
-import '../data/route_service.dart';
-import '../data/store_settings_repository.dart';
 import '../domain/delivery_quote.dart';
-
-final geoLocatorProvider = Provider<GeoLocator>((ref) => platformGeoLocator());
-
-final routeServiceProvider = Provider<RouteService>(
-  (ref) => OsrmRouteService(),
-);
-
-/// Fresh store settings from the server. Overridable in tests.
-final storeSettingsLoaderProvider = Provider<Future<StoreSettings> Function()>(
-  (ref) =>
-      () => StoreSettingsRepository(FirebaseFirestore.instance).load(),
-);
+import '../domain/delivery_services.dart';
+import 'delivery_providers.dart';
 
 sealed class DeliveryState {
   const DeliveryState();
@@ -72,7 +58,7 @@ class DeliveryController extends Notifier<DeliveryState> {
     final StoreSettings settings;
     final int meters;
     try {
-      settings = await ref.read(storeSettingsLoaderProvider)();
+      settings = await ref.read(storeSettingsRepositoryProvider).load();
       meters = await ref
           .read(routeServiceProvider)
           .roadMeters(settings.location, here);
@@ -91,7 +77,7 @@ class DeliveryController extends Notifier<DeliveryState> {
     final current = state;
     if (current is! DeliveryQuoted) return;
     try {
-      final settings = await ref.read(storeSettingsLoaderProvider)();
+      final settings = await ref.read(storeSettingsRepositoryProvider).load();
       if (!ref.mounted) return;
       state = _price(
         current.quote.location,
