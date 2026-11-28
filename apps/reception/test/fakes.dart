@@ -104,12 +104,12 @@ class FakeRouteDistance implements RouteDistance {
 
   /// The distance returned; null makes the measurement fail.
   final int? meters;
-  var calls = 0;
+  final asked = <(LatLng, LatLng)>[];
 
   @override
   Future<int> roadMeters(LatLng from, LatLng to) async {
-    calls++;
-    return meters ?? (throw StateError('no route'));
+    asked.add((from, to));
+    return meters ?? (throw StateError('TEMP no route'));
   }
 }
 
