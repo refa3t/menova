@@ -2,7 +2,7 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
-import 'new_order_sound.dart';
+import '../domain/new_order_alert.dart';
 
 AlertPlayer chimePlayer(String url) => _ChimeFilePlayer(url);
 

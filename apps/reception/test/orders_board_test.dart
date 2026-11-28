@@ -9,6 +9,7 @@ import 'package:reception/features/orders/presentation/order_card.dart';
 import 'package:reception/features/orders/presentation/order_timer_badge.dart';
 import 'package:reception/features/orders/presentation/orders_board.dart';
 
+import 'fakes.dart';
 import 'orders_test.dart' show order;
 
 final t0 = DateTime.utc(2026, 1, 1, 12);
@@ -156,11 +157,8 @@ void main() {
     testWidgets('badge ticks with one clock and turns yellow then red', (
       tester,
     ) async {
-      var now = t0;
-      final clock = BoardClock(
-        now: () => now,
-        every: const Duration(seconds: 15),
-      );
+      final now = FakeClock(t0);
+      final clock = BoardClock(now, every: const Duration(seconds: 15));
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -185,7 +183,7 @@ void main() {
       );
       expect(find.text(AppStrings.lateOrders(1)), findsNothing);
 
-      now = t0.add(const Duration(minutes: 16));
+      now.current = t0.add(const Duration(minutes: 16));
       await tester.pump(const Duration(seconds: 15));
       expect(find.text(AppStrings.minutesWaited(16)), findsOneWidget);
       expect(
@@ -193,7 +191,7 @@ void main() {
         urgencyColors(scheme, Urgency.warning).background,
       );
 
-      now = t0.add(const Duration(minutes: 26));
+      now.current = t0.add(const Duration(minutes: 26));
       await tester.pump(const Duration(seconds: 15));
       expect(find.text(AppStrings.minutesWaited(26)), findsOneWidget);
       expect(
