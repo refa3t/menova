@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Fold (P2-06): folds the product along one of its fold `lines` (param, in
 /// fractions of the product box), the line given by `stage` (1-based); the
@@ -14,8 +15,6 @@ import '../anim_step.dart';
 /// cooking surface (role `surface`) stays underneath.
 class FoldStep implements AnimStep {
   const FoldStep();
-
-  static const _scrimColor = Color(0xFF0B0705);
 
   /// Where Swap starts (its first frame), which the last fold ends on.
   static const _swapFromScale = 0.9;
@@ -419,7 +418,7 @@ class FoldStep implements AnimStep {
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: _scrimColor.withValues(
+            color: scrimColor.withValues(
               alpha: scrim + (_swapDarkness - scrim) * lifted,
             ),
           ),

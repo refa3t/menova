@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 import 'swap_step.dart';
 
 /// Shrink (P2-07): the shaped product (flat or folded, param `folds`) lifts
@@ -21,7 +22,7 @@ class ShrinkStep implements AnimStep {
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: const Color(0xFF0B0705).withValues(alpha: scrim * (1 - t)),
+            color: scrimColor.withValues(alpha: scrim * (1 - t)),
           ),
         ),
         ?surfaceUnder(input, opacity: 1 - t),

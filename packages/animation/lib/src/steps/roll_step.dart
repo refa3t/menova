@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 import 'fold_step.dart';
 
 /// Roll: the product, as its earlier folds left it (params `lines`, `folds`;
@@ -25,8 +26,6 @@ import 'fold_step.dart';
 /// their short cross-fade, the log's own lite look, see [RolledLog]).
 class RollStep implements AnimStep {
   const RollStep();
-
-  static const _scrimColor = Color(0xFF0B0705);
 
   /// Where Swap starts (its first frame), which the roll ends on.
   static const _swapFromScale = 0.9;
@@ -121,7 +120,7 @@ class RollStep implements AnimStep {
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: _scrimColor.withValues(
+            color: scrimColor.withValues(
               alpha: scrim + (_swapDarkness - scrim) * away,
             ),
           ),
@@ -145,13 +144,7 @@ class RollStep implements AnimStep {
     Widget? backSheet,
     double perspective,
   ) {
-    Rect px(Rect f) => Rect.fromLTRB(
-      f.left * size.width,
-      f.top * size.height,
-      f.right * size.width,
-      f.bottom * size.height,
-    );
-    final a = px(shape.area);
+    final a = fractionRect(shape.area, size);
     final dEnd = shape.thickness * size.height;
     // Nothing sensible to roll: the sheet as it is.
     if (!a.isFinite || a.isEmpty || !(dEnd > 0) || !dEnd.isFinite) {
@@ -175,7 +168,7 @@ class RollStep implements AnimStep {
     // The log grows as it takes up the sheet (its area, so with the root).
     final d = dEnd * (0.45 + 0.55 * sqrt(roll));
     var log = Rect.fromLTRB(a.left, y - d / 2, a.right, y + d / 2);
-    if (settle > 0) log = Rect.lerp(log, px(shape.settled), settle)!;
+    if (settle > 0) log = Rect.lerp(log, fractionRect(shape.settled, size), settle)!;
     // What is still flat: everything above the log's far side.
     final edge = roll > 0 ? y - d / 2 * roll : hinge;
 
@@ -238,7 +231,7 @@ class RollStep implements AnimStep {
       // How much of the filling the log has taken in: the filling at its
       // open end grows with it, from nothing to all of it.
       final c = switch (shape.contents) {
-        final r? => px(r),
+        final r? => fractionRect(r, size),
         null => null,
       };
       final open = c == null || !(c.height > 0)

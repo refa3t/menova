@@ -1,4 +1,4 @@
-part of 'anim_step.dart';
+part of '../anim_step.dart';
 
 /// A takeaway box for a product (step param `box`): a square of `size`
 /// times the product's width (at the largest size; it follows the chosen
@@ -34,13 +34,13 @@ class BoxSpec {
     final hinge = raw['hinge'];
     final text = raw['text'];
     return BoxSpec(
-      size: _num(raw, 'size', 1.06, 0.2, 2),
-      color: _hexColor(raw['color']) ?? const Color(0xFFC8975E),
-      print: _hexColor(raw['print']) ?? const Color(0xFFA8322A),
+      size: clampedParam(raw, 'size', 1.06, 0.2, 2),
+      color: hexColor(raw['color']) ?? const Color(0xFFC8975E),
+      print: hexColor(raw['print']) ?? const Color(0xFFA8322A),
       text: text is String ? text : '',
       hinge: hinge is String && _hinges.contains(hinge) ? hinge : 'top',
-      openDeg: _num(raw, 'openDeg', 105, 0, 180),
-      fit: _num(raw, 'fit', 0.9, 0.1, 1),
+      openDeg: clampedParam(raw, 'openDeg', 105, 0, 180),
+      fit: clampedParam(raw, 'fit', 0.9, 0.1, 1),
     );
   }
 

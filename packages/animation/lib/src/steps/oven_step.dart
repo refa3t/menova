@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Wood-fired oven seen from above (OVEN.md). Layer timings follow OVEN.md
 /// section 3 on a 1000ms step; they scale with the actual step duration.
@@ -10,7 +11,6 @@ import '../anim_step.dart';
 class OvenStep implements AnimStep {
   const OvenStep();
 
-  static const _scrimColor = Color(0xFF0B0705);
   static const _warm = Color(0xFFFF7A1A);
   static const _flashColor = Color(0xFFFFE2B0);
 
@@ -72,13 +72,11 @@ class OvenStep implements AnimStep {
       // allocate an offscreen layer per image per frame (P1-B06).
       return Transform.scale(
         scale: scale,
-        child: Image.network(
+        child: stepImage(
           url,
           width: scene,
           height: scene,
-          opacity: AlwaysStoppedAnimation(opacity.clamp(0.0, 1.0)),
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          opacity: opacity.clamp(0.0, 1.0),
         ),
       );
     }
@@ -88,7 +86,7 @@ class OvenStep implements AnimStep {
     return Stack(
       children: [
         Positioned.fill(
-          child: ColoredBox(color: _scrimColor.withValues(alpha: scrim)),
+          child: ColoredBox(color: scrimColor.withValues(alpha: scrim)),
         ),
         Positioned(
           left: center.dx - scene / 2,

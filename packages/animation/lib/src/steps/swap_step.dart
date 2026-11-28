@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Swap (CLAUDE.md P1-G03): always keeps the customer's baked snapshot (never
 /// a static product image) and gives it a pop (0.9 → 1.04 → 1.0) while the
@@ -24,7 +25,7 @@ class SwapStep implements AnimStep {
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: const Color(0xFF0B0705).withValues(alpha: darkness),
+            color: scrimColor.withValues(alpha: darkness),
           ),
         ),
         Positioned.fromRect(

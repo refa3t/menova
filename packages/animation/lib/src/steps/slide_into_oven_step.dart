@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Slide into oven (CLAUDE.md 5.5, OVEN.md 0 option b): an oven's front
 /// wall with an arched opening appears, placed so all of it is on screen;
@@ -32,8 +33,6 @@ import '../anim_step.dart';
 class SlideIntoOvenStep implements AnimStep {
   const SlideIntoOvenStep();
 
-  static const _scrimColor = Color(0xFF0B0705);
-
   /// Space kept between the oven and the screen's edges.
   static const _margin = 12.0;
 
@@ -50,10 +49,8 @@ class SlideIntoOvenStep implements AnimStep {
   Widget _build(AnimFrame frame, AnimStepInput input, Size screen) {
     final t = frame.t.isFinite ? frame.t.clamp(0.0, 1.0) : 1.0;
     final p = input.params;
-    double param(String k, double d, double lo, double hi) {
-      final v = p[k];
-      return v is num && v.isFinite ? v.toDouble().clamp(lo, hi) : d;
-    }
+    double param(String k, double d, double lo, double hi) =>
+        clampedParam(p, k, d, lo, hi);
 
     final scrimMax = param('scrimMaxPct', 35, 0, 100) / 100;
     final saturation = param('saturation', 1.45, 0, 3);
@@ -176,7 +173,7 @@ class SlideIntoOvenStep implements AnimStep {
     return Stack(
       children: [
         Positioned.fill(
-          child: ColoredBox(color: _scrimColor.withValues(alpha: scrim)),
+          child: ColoredBox(color: scrimColor.withValues(alpha: scrim)),
         ),
         // Inside the opening: dark, glowing, with flames at the back.
         if (oven > 0)
@@ -203,12 +200,10 @@ class SlideIntoOvenStep implements AnimStep {
             child: _clipArch(
               lite,
               geo.arch.size,
-              Image.network(
+              stepImage(
                 embersUrl,
                 fit: BoxFit.cover,
-                opacity: AlwaysStoppedAnimation((oven * glow).clamp(0.0, 1.0)),
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                opacity: (oven * glow).clamp(0.0, 1.0),
               ),
             ),
           ),
@@ -243,12 +238,10 @@ class SlideIntoOvenStep implements AnimStep {
               height: rect.height * scale,
             ).translate(0, -rect.height * 0.1 * steam),
             child: IgnorePointer(
-              child: Image.network(
+              child: stepImage(
                 steamUrl,
                 fit: BoxFit.contain,
-                opacity: AlwaysStoppedAnimation(steam.clamp(0.0, 1.0) * 0.8),
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                opacity: steam.clamp(0.0, 1.0) * 0.8,
               ),
             ),
           ),

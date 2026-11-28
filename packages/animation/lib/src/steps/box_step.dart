@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Box: the product's takeaway box (step param `box`, see [BoxSpec]) rises
 /// open under the baked product, the product is lowered into it, and the
@@ -20,10 +21,8 @@ class BoxStep implements AnimStep {
   Widget build(BuildContext context, AnimFrame frame, AnimStepInput input) {
     final t = frame.t.isFinite ? frame.t.clamp(0.0, 1.0) : 1.0;
     final p = input.params;
-    double param(String k, double d, double lo, double hi) {
-      final v = p[k];
-      return v is num && v.isFinite ? v.toDouble().clamp(lo, hi) : d;
-    }
+    double param(String k, double d, double lo, double hi) =>
+        clampedParam(p, k, d, lo, hi);
 
     final scale = param('scale', 0.9, 0.1, 1.5);
     final scrim = param('scrimMaxPct', 35, 0, 100) / 100;
@@ -55,7 +54,7 @@ class BoxStep implements AnimStep {
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: const Color(0xFF0B0705).withValues(alpha: scrim),
+            color: scrimColor.withValues(alpha: scrim),
           ),
         ),
         Positioned.fromRect(
