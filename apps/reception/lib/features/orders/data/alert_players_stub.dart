@@ -1,4 +1,4 @@
-import 'new_order_sound.dart';
+import '../domain/new_order_alert.dart';
 
 /// Off the web (tests, VM) there is no audio: both players are silent.
 AlertPlayer chimePlayer(String url) => const _SilentPlayer();

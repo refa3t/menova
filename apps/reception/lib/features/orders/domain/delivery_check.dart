@@ -18,6 +18,25 @@ class DeliveryCheck {
   final int? roadMeters;
 }
 
+/// Road distance between two points (OSRM in production).
+abstract interface class RouteDistance {
+  /// Meters by road from [from] to [to]; throws when it cannot be measured.
+  Future<int> roadMeters(LatLng from, LatLng to);
+}
+
+/// What a delivery re-check depends on, so status changes do not measure
+/// the route again.
+typedef DeliveryCheckKey = ({String id, LatLng to, int fee});
+
+/// The re-check key for [order]; null for pickup or a missing location.
+DeliveryCheckKey? deliveryCheckKey(Order order) {
+  final to = order.customer.location;
+  if (order.customer.fulfillment != Fulfillment.delivery || to == null) {
+    return null;
+  }
+  return (id: order.id, to: to, fee: order.deliveryFee);
+}
+
 /// Compares the fee the guest paid with the fee for [roadMeters] under
 /// [settings].
 DeliveryCheck checkDelivery(
@@ -36,5 +55,22 @@ DeliveryCheck checkDelivery(
     );
   } on PricingException {
     return DeliveryCheck(DeliveryCheckResult.mismatch, roadMeters: roadMeters);
+  }
+}
+
+/// Measures the route for [key] and checks its fee; unverified (and
+/// [onError] told why) when the route cannot be measured.
+Future<DeliveryCheck> verifyDeliveryFee(
+  DeliveryCheckKey key,
+  StoreSettings settings,
+  RouteDistance route, {
+  void Function(Object error)? onError,
+}) async {
+  try {
+    final meters = await route.roadMeters(settings.location, key.to);
+    return checkDelivery(key.fee, settings, meters);
+  } on Object catch (e) {
+    onError?.call(e);
+    return const DeliveryCheck.unverified();
   }
 }
