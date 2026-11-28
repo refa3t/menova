@@ -85,10 +85,14 @@ void main() {
   });
 
   test('the builder keeps what the guest built when the clock moves', () async {
+    // The menu provider reads the real clock: the stop must still be ahead.
+    final later = DateTime.now()
+        .add(const Duration(hours: 6))
+        .millisecondsSinceEpoch;
     final c = ProviderContainer(
       overrides: [
         menuSourceProvider.overrideWith(
-          (ref) async => source(pepperUntilMs: until),
+          (ref) async => source(pepperUntilMs: later),
         ),
       ],
     );
