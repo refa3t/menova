@@ -51,79 +51,10 @@ PriceBreakdown priceItem({
   if (itemQty < 1) throw const PricingException('badQty');
   final lines = <PriceLine>[
     PriceLine(kind: PriceLineKind.base, amount: product.basePrice),
+    ?_sizeLine(definition, product, selection.sizeId),
+    ..._optionLines(definition, product, selection.options),
+    ..._ingredientLines(definition, product, ingredients, selection),
   ];
-
-  final sizeId = selection.sizeId;
-  if (sizeId != null) {
-    if (!definition.sizes.any((s) => s.id == sizeId)) {
-      throw PricingException('unknownSize', sizeId);
-    }
-    final delta = product.sizeDeltas[sizeId] ?? 0;
-    if (delta != 0) {
-      lines.add(
-        PriceLine(kind: PriceLineKind.size, refId: sizeId, amount: delta),
-      );
-    }
-  }
-
-  for (final e in selection.options.entries) {
-    final group = definition.optionGroups.where((g) => g.id == e.key);
-    if (group.isEmpty || !group.first.choices.any((c) => c.id == e.value)) {
-      throw PricingException('unknownOption', e.value);
-    }
-    final delta = product.optionDeltas[e.value] ?? 0;
-    if (delta != 0) {
-      lines.add(
-        PriceLine(kind: PriceLineKind.option, refId: e.value, amount: delta),
-      );
-    }
-  }
-
-  final defaults = {for (final d in product.defaults) d.ingredientId: d};
-  final ids = {...selection.ingredients.keys, ...defaults.keys}.toList()
-    ..sort();
-  for (final id in ids) {
-    final selected = selection.qtyOf(id);
-    final d = defaults[id];
-    final defaultQty = d?.qty ?? 0;
-    if (selected > defaultQty) {
-      if (!definition.allowedIngredientIds.contains(id)) {
-        throw PricingException('notAllowed', id);
-      }
-      // maxQty is the extra allowed above the default (owner, P0-05).
-      if (selected > defaultQty + definition.constraints.maxQty) {
-        throw PricingException('maxQty', id);
-      }
-      final ingredient = ingredients[id];
-      if (ingredient == null) throw PricingException('notAllowed', id);
-      final extraQty = selected - defaultQty;
-      final unit = _unitExtra(ingredient, sizeId);
-      lines.add(
-        PriceLine(
-          kind: PriceLineKind.extra,
-          refId: id,
-          qty: extraQty,
-          amount: unit * extraQty,
-        ),
-      );
-    } else if (selected < defaultQty && d != null && d.refundOnRemove) {
-      final ingredient = ingredients[id];
-      final cap = ingredient == null ? 0 : _unitExtra(ingredient, sizeId);
-      final perUnit = d.refundAmount < cap ? d.refundAmount : cap;
-      final removedQty = defaultQty - selected;
-      if (perUnit > 0) {
-        lines.add(
-          PriceLine(
-            kind: PriceLineKind.refund,
-            refId: id,
-            qty: removedQty,
-            amount: -perUnit * removedQty,
-          ),
-        );
-      }
-    }
-  }
-
   final unitSubtotal = lines.fold<int>(0, (s, l) => s + l.amount);
   final raw = (unitSubtotal < 0 ? 0 : unitSubtotal) * itemQty;
   final total = _roundToStep(raw, rules.roundingStep);
@@ -137,6 +68,133 @@ PriceBreakdown priceItem({
   );
 }
 
+/// The chosen size's price difference; null without a size or a difference.
+PriceLine? _sizeLine(
+  CategoryDefinition definition,
+  Product product,
+  String? sizeId,
+) {
+  if (sizeId == null) return null;
+  if (!definition.sizes.any((s) => s.id == sizeId)) {
+    throw PricingException('unknownSize', sizeId);
+  }
+  final delta = product.sizeDeltas[sizeId] ?? 0;
+  if (delta == 0) return null;
+  return PriceLine(kind: PriceLineKind.size, refId: sizeId, amount: delta);
+}
+
+/// Each chosen option's price difference (group id -> choice id).
+List<PriceLine> _optionLines(
+  CategoryDefinition definition,
+  Product product,
+  Map<String, String> options,
+) => [
+  for (final e in options.entries)
+    if (_optionDelta(definition, product, e.key, e.value) case final delta
+        when delta != 0)
+      PriceLine(kind: PriceLineKind.option, refId: e.value, amount: delta),
+];
+
+Piasters _optionDelta(
+  CategoryDefinition definition,
+  Product product,
+  String groupId,
+  String choiceId,
+) {
+  final group = definition.optionGroups.where((g) => g.id == groupId);
+  if (group.isEmpty || !group.first.choices.any((c) => c.id == choiceId)) {
+    throw PricingException('unknownOption', choiceId);
+  }
+  return product.optionDeltas[choiceId] ?? 0;
+}
+
+/// Extras above the defaults and refunds for removed defaults, by
+/// ingredient id in order.
+List<PriceLine> _ingredientLines(
+  CategoryDefinition definition,
+  Product product,
+  Map<String, Ingredient> ingredients,
+  Selection selection,
+) {
+  final defaults = {for (final d in product.defaults) d.ingredientId: d};
+  final ids = {...selection.ingredients.keys, ...defaults.keys}.toList()
+    ..sort();
+  final lines = <PriceLine>[];
+  for (final id in ids) {
+    final selected = selection.qtyOf(id);
+    final d = defaults[id];
+    final defaultQty = d?.qty ?? 0;
+    if (selected > defaultQty) {
+      lines.add(
+        _extraLine(
+          definition,
+          ingredients,
+          id,
+          selected,
+          defaultQty,
+          selection.sizeId,
+        ),
+      );
+    } else if (selected < defaultQty && d != null && d.refundOnRemove) {
+      final refund = _refundLine(
+        d,
+        ingredients[id],
+        defaultQty - selected,
+        selection.sizeId,
+      );
+      if (refund != null) lines.add(refund);
+    }
+  }
+  return lines;
+}
+
+/// [selected] units of ingredient [id] where the product has [defaultQty]:
+/// the units above the default, charged at its extra price.
+PriceLine _extraLine(
+  CategoryDefinition definition,
+  Map<String, Ingredient> ingredients,
+  String id,
+  int selected,
+  int defaultQty,
+  String? sizeId,
+) {
+  if (!definition.allowedIngredientIds.contains(id)) {
+    throw PricingException('notAllowed', id);
+  }
+  // maxQty is the extra allowed above the default (owner, P0-05).
+  if (selected > defaultQty + definition.constraints.maxQty) {
+    throw PricingException('maxQty', id);
+  }
+  final ingredient = ingredients[id];
+  if (ingredient == null) throw PricingException('notAllowed', id);
+  final extraQty = selected - defaultQty;
+  return PriceLine(
+    kind: PriceLineKind.extra,
+    refId: id,
+    qty: extraQty,
+    amount: _unitExtra(ingredient, sizeId) * extraQty,
+  );
+}
+
+/// The refund for [removedQty] default units of [d], each at most the
+/// ingredient's extra price; null when nothing is refunded.
+PriceLine? _refundLine(
+  ProductIngredient d,
+  Ingredient? ingredient,
+  int removedQty,
+  String? sizeId,
+) {
+  final cap = ingredient == null ? 0 : _unitExtra(ingredient, sizeId);
+  final perUnit = d.refundAmount < cap ? d.refundAmount : cap;
+  if (perUnit <= 0) return null;
+  return PriceLine(
+    kind: PriceLineKind.refund,
+    refId: d.ingredientId,
+    qty: removedQty,
+    amount: -perUnit * removedQty,
+  );
+}
+
 /// Extra price of one unit for the size, in whole piasters (half up).
 Piasters _unitExtra(Ingredient i, String? sizeId) =>
     (i.extraPrice * i.multiplierFor(sizeId)).round();
@@ -145,19 +203,4 @@ Piasters _unitExtra(Ingredient i, String? sizeId) =>
 Piasters _roundToStep(Piasters amount, Piasters step) {
   if (step <= 1) return amount;
   return ((amount + step ~/ 2) ~/ step) * step;
-}
-
-/// Delivery fee for a road distance (owner rules, P0-05): every started
-/// kilometer costs [DeliverySettings.perKm], never below
-/// [DeliverySettings.minFee]. Throws `PricingException('outOfRange')`
-/// beyond [DeliverySettings.maxDistanceMeters]. Added after the items
-/// total (CLAUDE.md 5.1). Must match `deliveryFeeOk` in firestore.rules.
-Piasters deliveryFee(int distanceMeters, DeliverySettings settings) {
-  if (distanceMeters < 0) throw const PricingException('badDistance');
-  if (distanceMeters > settings.maxDistanceMeters) {
-    throw const PricingException('outOfRange');
-  }
-  final km = (distanceMeters + 999) ~/ 1000;
-  final fee = km * settings.perKm;
-  return fee < settings.minFee ? settings.minFee : fee;
 }
