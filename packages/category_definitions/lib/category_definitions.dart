@@ -9,7 +9,12 @@ import 'package:core/core.dart';
 import 'src/generated/bundled_definitions.g.dart';
 import 'src/validator.dart';
 
-export 'src/catalog_validator.dart';
+export 'src/asset_file.dart';
+export 'src/catalog_check.dart';
+export 'src/issues.dart' show DefinitionIssue;
+export 'src/offer_validator.dart';
+export 'src/price_caps.dart' show PriceCaps;
+export 'src/product_validator.dart';
 export 'src/validator.dart';
 
 /// Parses and validates every bundled definition. A definition that fails

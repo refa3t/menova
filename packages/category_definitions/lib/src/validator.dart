@@ -1,15 +1,6 @@
 import 'package:core/core.dart';
 
-/// One reason a definition is invalid (FR-CD-04).
-class DefinitionIssue {
-  const DefinitionIssue(this.path, this.message);
-
-  final String path;
-  final String message;
-
-  @override
-  String toString() => '$path: $message';
-}
+import 'issues.dart';
 
 /// Validates a category definition. Registries and catalogs are passed in by
 /// the caller, so this package never depends on the engines (ARC-03). A null
@@ -22,66 +13,116 @@ List<DefinitionIssue> validateDefinition(
   Set<String>? exitProfiles,
   Set<String>? assetIds,
   Set<String>? ingredientIds,
-}) {
-  final issues = <DefinitionIssue>[];
-  void issue(String path, String message) =>
-      issues.add(DefinitionIssue(path, message));
+}) => (_DefinitionValidator(
+  d,
+  placementStrategies: placementStrategies,
+  animationSteps: animationSteps,
+  enterProfiles: enterProfiles,
+  exitProfiles: exitProfiles,
+  assetIds: assetIds,
+  ingredientIds: ingredientIds,
+)..run()).log.issues;
 
-  if (d.id.isEmpty) issue('id', 'must not be empty');
-  if (d.definitionVersion < 1) issue('definitionVersion', 'must be >= 1');
+/// One run of [validateDefinition]: each part of the definition is checked
+/// by its own method, in the order the issues are reported.
+class _DefinitionValidator {
+  _DefinitionValidator(
+    this.d, {
+    this.placementStrategies,
+    this.animationSteps,
+    this.enterProfiles,
+    this.exitProfiles,
+    this.assetIds,
+    this.ingredientIds,
+  }) : allowed = d.allowedIngredientIds.toSet();
 
-  // Assets.
-  void checkBase(String path, BaseSpec b) {
+  final CategoryDefinition d;
+  final Set<String>? placementStrategies;
+  final Set<String>? animationSteps;
+  final Set<String>? enterProfiles;
+  final Set<String>? exitProfiles;
+  final Set<String>? assetIds;
+  final Set<String>? ingredientIds;
+
+  /// The ingredients the category allows.
+  final Set<String> allowed;
+
+  final log = IssueLog();
+
+  void run() {
+    if (d.id.isEmpty) log.add('id', 'must not be empty');
+    if (d.definitionVersion < 1) log.add('definitionVersion', 'must be >= 1');
+    _base('base', d.base);
+    _placement();
+    _animation();
+    _ingredients();
+    _ingredientMotion();
+    final productGroupIds = _productGroups();
+    _addOnGroups(productGroupIds);
+    _limits();
+    _optionGroups();
+    _assetSpecs();
+  }
+
+  void _base(String path, BaseSpec b) {
     if (!(b.surface > 0 && b.surface <= 1)) {
-      issue('$path.surface', 'must be in (0, 1]');
+      log.add('$path.surface', 'must be in (0, 1]');
     }
-    if (assetIds == null) return;
-    if (!assetIds.contains(b.rawAssetId)) {
-      issue('$path.rawAssetId', 'unknown asset "${b.rawAssetId}"');
+    final assets = assetIds;
+    if (assets == null) return;
+    if (!assets.contains(b.rawAssetId)) {
+      log.add('$path.rawAssetId', 'unknown asset "${b.rawAssetId}"');
     }
     final cooked = b.cookedAssetId;
-    if (cooked != null && !assetIds.contains(cooked)) {
-      issue('$path.cookedAssetId', 'unknown asset "$cooked"');
+    if (cooked != null && !assets.contains(cooked)) {
+      log.add('$path.cookedAssetId', 'unknown asset "$cooked"');
     }
   }
 
-  checkBase('base', d.base);
+  /// [key] is a registered extension point, when the registry is known.
+  bool _unregistered(Set<String>? registry, String key) =>
+      registry != null && !registry.contains(key);
 
-  // Registered extension points.
-  if (placementStrategies != null &&
-      !placementStrategies.contains(d.placement.strategy)) {
-    issue('placement.strategy', 'unregistered "${d.placement.strategy}"');
+  void _placement() {
+    if (_unregistered(placementStrategies, d.placement.strategy)) {
+      log.add('placement.strategy', 'unregistered "${d.placement.strategy}"');
+    }
+    for (final e in d.placement.byIngredient.entries) {
+      final path = 'placement.byIngredient.${e.key}';
+      if (!d.allowedIngredientIds.contains(e.key)) {
+        log.add(path, 'ingredient not allowed by the category');
+      }
+      if (_unregistered(placementStrategies, e.value)) {
+        log.add(path, 'unregistered "${e.value}"');
+      }
+    }
+    // No param is negative. The area the pieces fill must also have a size:
+    // a 0 band lays every piece on one line, and a 0 radius divides by 0.
+    for (final e in d.placement.params.entries) {
+      final path = 'placement.params.${e.key}';
+      if (_areaParams.contains(e.key.split(':').first)) {
+        if (!(e.value > 0)) log.add(path, 'must be > 0');
+      } else if (e.value < 0) {
+        log.add(path, 'must be >= 0');
+      }
+    }
   }
-  for (final e in d.placement.byIngredient.entries) {
-    final path = 'placement.byIngredient.${e.key}';
-    if (!d.allowedIngredientIds.contains(e.key)) {
-      issue(path, 'ingredient not allowed by the category');
+
+  void _animation() {
+    if (d.animation.isEmpty) {
+      log.add('animation', 'must have at least one step');
     }
-    if (placementStrategies != null && !placementStrategies.contains(e.value)) {
-      issue(path, 'unregistered "${e.value}"');
-    }
-  }
-  // No param is negative. The area the pieces fill must also have a size:
-  // a 0 band lays every piece on one line, and a 0 radius divides by 0.
-  for (final e in d.placement.params.entries) {
-    final path = 'placement.params.${e.key}';
-    if (_areaParams.contains(e.key.split(':').first)) {
-      if (!(e.value > 0)) issue(path, 'must be > 0');
-    } else if (e.value < 0) {
-      issue(path, 'must be >= 0');
-    }
-  }
-  if (d.animation.isEmpty) issue('animation', 'must have at least one step');
-  for (final (i, s) in d.animation.indexed) {
-    if (animationSteps != null && !animationSteps.contains(s.step)) {
-      issue('animation[$i].step', 'unregistered "${s.step}"');
-    }
-    if (s.weight <= 0) issue('animation[$i].weight', 'must be > 0');
-    final images = s.params['images'];
-    if (assetIds != null && images is Map) {
+    for (final (i, s) in d.animation.indexed) {
+      if (_unregistered(animationSteps, s.step)) {
+        log.add('animation[$i].step', 'unregistered "${s.step}"');
+      }
+      if (s.weight <= 0) log.add('animation[$i].weight', 'must be > 0');
+      final images = s.params['images'];
+      final assets = assetIds;
+      if (assets == null || images is! Map) continue;
       for (final e in images.entries) {
-        if (!assetIds.contains(e.value)) {
-          issue(
+        if (!assets.contains(e.value)) {
+          log.add(
             'animation[$i].params.images.${e.key}',
             'unknown asset "${e.value}"',
           );
@@ -90,71 +131,81 @@ List<DefinitionIssue> validateDefinition(
     }
   }
 
-  // Ingredients.
-  final allowed = d.allowedIngredientIds.toSet();
-  if (allowed.length != d.allowedIngredientIds.length) {
-    issue('allowedIngredientIds', 'contains duplicates');
-  }
-  if (ingredientIds != null) {
-    for (final id in allowed.difference(ingredientIds)) {
-      issue('allowedIngredientIds', 'ingredient "$id" is not defined');
+  void _ingredients() {
+    if (allowed.length != d.allowedIngredientIds.length) {
+      log.add('allowedIngredientIds', 'contains duplicates');
     }
-  }
-  for (final id in d.layerOverrides.keys) {
-    if (!allowed.contains(id)) {
-      issue('layerOverrides.$id', 'ingredient is not allowed');
+    if (ingredientIds case final defined?) {
+      for (final id in allowed.difference(defined)) {
+        log.add('allowedIngredientIds', 'ingredient "$id" is not defined');
+      }
     }
-  }
-
-  for (final e in d.ingredientMotion.entries) {
-    final path = 'ingredientMotion.${e.key}';
-    if (!allowed.contains(e.key)) issue(path, 'ingredient is not allowed');
-    if (enterProfiles != null && !enterProfiles.contains(e.value.enter)) {
-      issue('$path.enter', 'unregistered "${e.value.enter}"');
-    }
-    if (exitProfiles != null && !exitProfiles.contains(e.value.exit)) {
-      issue('$path.exit', 'unregistered "${e.value.exit}"');
-    }
-  }
-
-  void checkNames(String path, String name, Map<String, String> names) {
-    if (name.trim().isEmpty) issue('$path.name', 'must not be empty');
-    for (final e in names.entries) {
-      if (e.value.trim().isEmpty) {
-        issue('$path.names.${e.key}', 'must not be empty');
+    for (final id in d.layerOverrides.keys) {
+      if (!allowed.contains(id)) {
+        log.add('layerOverrides.$id', 'ingredient is not allowed');
       }
     }
   }
 
-  final productGroupIds = <String>{};
-  for (final (i, g) in d.productGroups.indexed) {
-    final path = 'productGroups[$i]';
-    if (!productGroupIds.add(g.id)) issue('$path.id', 'duplicate "${g.id}"');
-    checkNames(path, g.name, g.names);
-  }
-  final addOnIds = <String>{};
-  for (final (i, g) in d.addOnGroups.indexed) {
-    final path = 'addOnGroups[$i]';
-    if (!addOnIds.add(g.id)) issue('$path.id', 'duplicate "${g.id}"');
-    checkNames(path, g.name, g.names);
-    if (g.ingredientIds.isEmpty) {
-      issue('$path.ingredientIds', 'must not be empty');
+  void _ingredientMotion() {
+    for (final e in d.ingredientMotion.entries) {
+      final path = 'ingredientMotion.${e.key}';
+      if (!allowed.contains(e.key)) log.add(path, 'ingredient is not allowed');
+      if (_unregistered(enterProfiles, e.value.enter)) {
+        log.add('$path.enter', 'unregistered "${e.value.enter}"');
+      }
+      if (_unregistered(exitProfiles, e.value.exit)) {
+        log.add('$path.exit', 'unregistered "${e.value.exit}"');
+      }
     }
-    // One ingredient has one quantity, so a product shows it on one tile:
-    // once per group, and in no other group offered to the same products.
+  }
+
+  /// The product groups' ids.
+  Set<String> _productGroups() {
+    final ids = <String>{};
+    for (final (i, g) in d.productGroups.indexed) {
+      final path = 'productGroups[$i]';
+      if (!ids.add(g.id)) log.add('$path.id', 'duplicate "${g.id}"');
+      log.requireName(g.name, g.names, prefix: '$path.');
+    }
+    return ids;
+  }
+
+  void _addOnGroups(Set<String> productGroupIds) {
+    final ids = <String>{};
+    for (final (i, g) in d.addOnGroups.indexed) {
+      final path = 'addOnGroups[$i]';
+      if (!ids.add(g.id)) log.add('$path.id', 'duplicate "${g.id}"');
+      log.requireName(g.name, g.names, prefix: '$path.');
+      if (g.ingredientIds.isEmpty) {
+        log.add('$path.ingredientIds', 'must not be empty');
+      }
+      _addOnIngredients(i, g);
+      for (final id in g.productGroupIds) {
+        if (!productGroupIds.contains(id)) {
+          log.add('$path.productGroupIds', 'unknown product group "$id"');
+        }
+      }
+    }
+  }
+
+  /// One ingredient has one quantity, so a product shows it on one tile:
+  /// once per group, and in no other group offered to the same products.
+  void _addOnIngredients(int i, AddOnGroup g) {
+    final path = 'addOnGroups[$i]';
     final listed = <String>{};
     for (final (k, id) in g.ingredientIds.indexed) {
       if (!allowed.contains(id)) {
-        issue('$path.ingredientIds', 'ingredient "$id" is not allowed');
+        log.add('$path.ingredientIds', 'ingredient "$id" is not allowed');
       }
       if (!listed.add(id)) {
-        issue('$path.ingredientIds[$k]', 'duplicate "$id"');
+        log.add('$path.ingredientIds[$k]', 'duplicate "$id"');
         continue;
       }
       for (final (h, earlier) in d.addOnGroups.take(i).indexed) {
         if (_offeredTogether(earlier, g) &&
             earlier.ingredientIds.contains(id)) {
-          issue(
+          log.add(
             '$path.ingredientIds[$k]',
             '"$id" is also in addOnGroups[$h] ("${earlier.id}"); a product '
                 'offered both would show it twice',
@@ -163,45 +214,46 @@ List<DefinitionIssue> validateDefinition(
         }
       }
     }
-    for (final id in g.productGroupIds) {
-      if (!productGroupIds.contains(id)) {
-        issue('$path.productGroupIds', 'unknown product group "$id"');
+  }
+
+  void _limits() {
+    if (d.constraints.maxQty < 1) log.add('constraints.maxQty', 'must be >= 1');
+    final sizeIds = <String>{};
+    for (final (i, s) in d.sizes.indexed) {
+      if (!sizeIds.add(s.id)) log.add('sizes[$i].id', 'duplicate "${s.id}"');
+      if (s.scale <= 0) log.add('sizes[$i].scale', 'must be > 0');
+    }
+  }
+
+  void _optionGroups() {
+    final groupIds = <String>{};
+    for (final (i, g) in d.optionGroups.indexed) {
+      final path = 'optionGroups[$i]';
+      if (!groupIds.add(g.id)) log.add('$path.id', 'duplicate "${g.id}"');
+      if (g.choices.isEmpty) log.add('$path.choices', 'must not be empty');
+      final choiceIds = <String>{};
+      for (final (j, c) in g.choices.indexed) {
+        if (!choiceIds.add(c.id)) {
+          log.add('$path.choices[$j].id', 'duplicate "${c.id}"');
+        }
+        if (c.base case final b?) _base('$path.choices[$j].base', b);
+      }
+      if (!choiceIds.contains(g.defaultChoiceId)) {
+        log.add('$path.defaultChoiceId', 'not one of the choices');
       }
     }
   }
 
-  // Limits.
-  if (d.constraints.maxQty < 1) issue('constraints.maxQty', 'must be >= 1');
-  final sizeIds = <String>{};
-  for (final (i, s) in d.sizes.indexed) {
-    if (!sizeIds.add(s.id)) issue('sizes[$i].id', 'duplicate "${s.id}"');
-    if (s.scale <= 0) issue('sizes[$i].scale', 'must be > 0');
-  }
-  final groupIds = <String>{};
-  for (final (i, g) in d.optionGroups.indexed) {
-    final path = 'optionGroups[$i]';
-    if (!groupIds.add(g.id)) issue('$path.id', 'duplicate "${g.id}"');
-    if (g.choices.isEmpty) issue('$path.choices', 'must not be empty');
-    final choiceIds = <String>{};
-    for (final (j, c) in g.choices.indexed) {
-      if (!choiceIds.add(c.id)) {
-        issue('$path.choices[$j].id', 'duplicate "${c.id}"');
+  void _assetSpecs() {
+    for (final e in d.assetSpecs.entries) {
+      if (e.value.maxBytes <= 0) {
+        log.add('assetSpecs.${e.key}.maxBytes', 'must be > 0');
       }
-      if (c.base case final b?) checkBase('$path.choices[$j].base', b);
-    }
-    if (!choiceIds.contains(g.defaultChoiceId)) {
-      issue('$path.defaultChoiceId', 'not one of the choices');
-    }
-  }
-  for (final e in d.assetSpecs.entries) {
-    if (e.value.maxBytes <= 0) {
-      issue('assetSpecs.${e.key}.maxBytes', 'must be > 0');
-    }
-    if (e.value.formats.isEmpty) {
-      issue('assetSpecs.${e.key}.formats', 'must not be empty');
+      if (e.value.formats.isEmpty) {
+        log.add('assetSpecs.${e.key}.formats', 'must not be empty');
+      }
     }
   }
-  return issues;
 }
 
 /// Placement params sizing the area the pieces fill, as a key or in its
