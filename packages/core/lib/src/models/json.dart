@@ -31,6 +31,9 @@ Map<String, V> mapOf<V>(Json j, String key, V Function(Object?) conv) =>
       ),
     );
 
+/// A record's translated names (`names`: language -> text).
+Map<String, String> namesOf(Json j) => mapOf(j, 'names', (v) => v as String);
+
 double toDouble(Object? v) => (v as num).toDouble();
 int toInt(Object? v) => v as int;
 

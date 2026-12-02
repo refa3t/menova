@@ -119,7 +119,7 @@ class Product {
     id: req(j, 'id'),
     categoryId: req(j, 'categoryId'),
     name: req(j, 'name'),
-    names: mapOf(j, 'names', (v) => v as String),
+    names: namesOf(j),
     description: opt(j, 'description') ?? '',
     basePrice: req(j, 'basePrice'),
     imageAssetId: req(j, 'imageAssetId'),
@@ -272,7 +272,7 @@ class Ingredient {
   factory Ingredient.fromJson(Json j) => Ingredient(
     id: req(j, 'id'),
     name: req(j, 'name'),
-    names: mapOf(j, 'names', (v) => v as String),
+    names: namesOf(j),
     assetId: req(j, 'assetId'),
     extraPrice: req(j, 'extraPrice'),
     isAvailable: req(j, 'isAvailable'),
