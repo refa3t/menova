@@ -1,35 +1,40 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../data/auth_providers.dart';
+import '../domain/auth_service.dart';
 
 /// Shown to a signed-in user whose email has a staff record but is not
 /// verified yet: the record grants nothing until it is (P3-01).
-class VerifyEmailScreen extends StatefulWidget {
+class VerifyEmailScreen extends ConsumerStatefulWidget {
   const VerifyEmailScreen({super.key, this.email});
 
   final String? email;
 
   @override
-  State<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
+  ConsumerState<VerifyEmailScreen> createState() => _VerifyEmailScreenState();
 }
 
-class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
+class _VerifyEmailScreenState extends ConsumerState<VerifyEmailScreen> {
   bool _busy = false;
   String? _message;
 
-  Future<void> _run(Future<String?> Function(User user) action) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _busy) return;
+  AuthService get _auth => ref.read(authServiceProvider);
+
+  /// Runs [action] (its result is the message to show), reporting a
+  /// failure. Nothing happens when signed out or busy.
+  Future<void> _run(Future<String?> Function() action) async {
+    if (!_auth.isSignedIn || _busy) return;
     setState(() {
       _busy = true;
       _message = null;
     });
     String? message;
     try {
-      message = await action(user);
-    } on FirebaseAuthException catch (e) {
-      message = e.code == 'too-many-requests'
+      message = await action();
+    } on AuthException catch (e) {
+      message = e.failure == AuthFailure.tooManyRequests
           ? AppStrings.loginTooMany
           : AppStrings.verifyFailed;
     } on Object {
@@ -43,21 +48,14 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     }
   }
 
-  Future<String?> _send(User user) async {
-    await FirebaseAuth.instance.setLanguageCode('ar');
-    await user.sendEmailVerification();
+  Future<String?> _send() async {
+    await _auth.sendEmailVerification();
     return AppStrings.verifySent;
   }
 
-  /// Reloads the user and refreshes the token (the rules read
-  /// email_verified from it); access is re-evaluated on the new token.
-  Future<String?> _check(User user) async {
-    await user.reload();
-    final fresh = FirebaseAuth.instance.currentUser;
-    if (fresh == null || !fresh.emailVerified) return AppStrings.notVerifiedYet;
-    await fresh.getIdToken(true);
-    return null;
-  }
+  /// Access is re-evaluated on the refreshed token.
+  Future<String?> _check() async =>
+      await _auth.refreshEmailVerified() ? null : AppStrings.notVerifiedYet;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +97,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
               ),
               const SizedBox(height: 12),
               TextButton(
-                onPressed: FirebaseAuth.instance.signOut,
+                onPressed: () => _auth.signOut(),
                 style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
                 child: const Text(AppStrings.signOut),
               ),

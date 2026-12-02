@@ -1,61 +1,64 @@
 import 'dart:async';
 
 import 'package:category_definitions/category_definitions.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/data/firebase_providers.dart';
+import '../../../core/domain/clock.dart';
 import '../../drafts/data/drafts_providers.dart';
 import '../../drafts/domain/draft.dart';
+import '../domain/availability_changes.dart';
+import '../domain/catalog_filters.dart';
+import '../domain/catalog_reader.dart';
+import 'firestore_catalog.dart';
 
 /// The developer's category definitions (bundled, read-only for the admin).
 final definitionsProvider = Provider<Map<String, CategoryDefinition>>(
   (ref) => loadBundledDefinitions().definitions,
 );
 
-/// Every product, live (the admin also sees unavailable ones).
+final catalogReaderProvider = Provider<CatalogReader>(
+  (ref) => FirestoreCatalogReader(ref.watch(firestoreProvider)),
+);
+
+final storeSettingsReaderProvider = Provider<StoreSettingsReader>(
+  (ref) => FirestoreStoreSettingsReader(ref.watch(firestoreProvider)),
+);
+
+/// Every product, live, in list order (the admin also sees unavailable
+/// ones).
 final productsProvider = StreamProvider<List<Product>>(
-  (ref) => FirebaseFirestore.instance
-      .collection('products')
-      .snapshots()
-      .map(
-        (s) => [for (final d in s.docs) Product.fromJson(d.data())]
-          ..sort(
-            (a, b) => a.categoryId == b.categoryId
-                ? a.displayOrder.compareTo(b.displayOrder)
-                : a.categoryId.compareTo(b.categoryId),
-          ),
-      ),
+  (ref) => ref
+      .watch(catalogReaderProvider)
+      .watchProducts()
+      .map((all) => [...all]..sort(compareProductsForList)),
 );
 
 /// Every ingredient record by id, live.
 final ingredientsProvider = StreamProvider<Map<String, Ingredient>>(
-  (ref) => FirebaseFirestore.instance
-      .collection('ingredients')
-      .snapshots()
-      .map(
-        (s) => {for (final d in s.docs) d.id: Ingredient.fromJson(d.data())},
-      ),
+  (ref) => ref.watch(catalogReaderProvider).watchIngredients(),
 );
 
 /// Every asset record by id, live (images to pick from).
 final assetsProvider = StreamProvider<Map<String, Asset>>(
-  (ref) => FirebaseFirestore.instance
-      .collection('assets')
-      .snapshots()
-      .map((s) => {for (final d in s.docs) d.id: Asset.fromJson(d.data())}),
+  (ref) => ref.watch(catalogReaderProvider).watchAssets(),
 );
 
-/// Admin-owned category visibility and order, live.
+/// Admin-owned category visibility and order, live, in display order.
 final categoryContentProvider = StreamProvider<List<CategoryContent>>(
-  (ref) => FirebaseFirestore.instance
-      .collection('categoryContent')
-      .snapshots()
+  (ref) => ref
+      .watch(catalogReaderProvider)
+      .watchCategoryContent()
       .map(
-        (s) =>
-            [for (final d in s.docs) CategoryContent.fromJson(d.data())]
-              ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder)),
+        (all) =>
+            [...all]..sort((a, b) => a.displayOrder.compareTo(b.displayOrder)),
       ),
+);
+
+/// The store location and delivery pricing, live.
+final storeSettingsProvider = StreamProvider<StoreSettings?>(
+  (ref) => ref.watch(storeSettingsReaderProvider).watch(),
 );
 
 /// Targets (`products/{id}`, `ingredients/{id}`) with a pending draft, live.
@@ -74,22 +77,10 @@ final availabilityNowProvider = Provider.autoDispose.family<DateTime, int?>((
   ref,
   next,
 ) {
-  final now = DateTime.now();
+  final now = ref.watch(clockProvider)();
   if (next != null) {
-    var wait = Duration(milliseconds: next - now.millisecondsSinceEpoch);
-    if (wait.isNegative) wait = Duration.zero;
-    // Browsers fire overlong timers at once: wait in steps.
-    if (wait > const Duration(hours: 12)) wait = const Duration(hours: 12);
-    final timer = Timer(wait, ref.invalidateSelf);
+    final timer = Timer(refreshDelay(now, next), ref.invalidateSelf);
     ref.onDispose(timer.cancel);
   }
   return now;
 });
-
-/// The store location and delivery pricing, live.
-final storeSettingsProvider = StreamProvider<StoreSettings?>(
-  (ref) => FirebaseFirestore.instance
-      .doc('settings/store')
-      .snapshots()
-      .map((d) => d.data() == null ? null : StoreSettings.fromJson(d.data()!)),
-);

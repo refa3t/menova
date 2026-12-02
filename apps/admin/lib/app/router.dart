@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +7,7 @@ import '../core/theme/app_theme.dart';
 import '../core/widgets/brand_mark.dart';
 import '../core/widgets/credit_line.dart';
 import '../features/auth/domain/admin_access.dart';
-import '../features/auth/presentation/auth_providers.dart';
+import '../features/auth/data/auth_providers.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/verify_email_screen.dart';
 import '../features/assets/presentation/assets_screen.dart';
@@ -22,7 +21,7 @@ import '../features/catalog/presentation/products_screen.dart';
 import '../features/catalog/presentation/settings_screen.dart';
 import '../features/drafts/presentation/drafts_screen.dart';
 import '../features/home/presentation/home_screen.dart';
-import '../features/offers/data/offers_providers.dart';
+import '../features/offers/domain/offer_list.dart';
 import '../features/offers/presentation/offer_edit_screen.dart';
 import '../features/offers/presentation/offers_screen.dart';
 import '../features/reports/presentation/reports_screen.dart';
@@ -99,14 +98,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
-            path: '/offers/auto/:id',
+            path: '/offers/${OfferList.auto.routeSegment}/:id',
             builder: (context, state) => OfferEditScreen(
               list: OfferList.auto,
               id: state.pathParameters['id'],
             ),
           ),
           GoRoute(
-            path: '/offers/coupon/:id',
+            path: '/offers/${OfferList.coupons.routeSegment}/:id',
             builder: (context, state) => OfferEditScreen(
               list: OfferList.coupons,
               id: state.pathParameters['id'],
@@ -170,11 +169,11 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class _Denied extends StatelessWidget {
+class _Denied extends ConsumerWidget {
   const _Denied();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
@@ -207,7 +206,7 @@ class _Denied extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     OutlinedButton.icon(
-                      onPressed: () => FirebaseAuth.instance.signOut(),
+                      onPressed: () => ref.read(authServiceProvider).signOut(),
                       icon: const Icon(Icons.logout, size: 18),
                       label: const Text(AppStrings.signOut),
                     ),

@@ -22,6 +22,20 @@ class StaffMember {
     this.addedAt,
   });
 
+  /// The record stored at staff/{[email]}; [addedAt] is the server time,
+  /// already converted by the data layer.
+  factory StaffMember.fromJson(
+    String email,
+    Map<String, dynamic> j, {
+    DateTime? addedAt,
+  }) => StaffMember(
+    email: email,
+    role: '${j['role']}',
+    lastAuditId: '${j['lastAuditId']}',
+    addedByEmail: j['addedByEmail'] as String?,
+    addedAt: addedAt,
+  );
+
   final String email;
   final String role;
   final String lastAuditId;

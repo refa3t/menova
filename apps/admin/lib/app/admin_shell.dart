@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +8,7 @@ import '../core/widgets/admin_app_bar.dart';
 import '../core/widgets/brand_mark.dart';
 import '../core/widgets/credit_line.dart';
 import '../features/auth/domain/admin_access.dart';
-import '../features/auth/presentation/auth_providers.dart';
+import '../features/auth/data/auth_providers.dart';
 import 'area_icons.dart';
 import 'area_routes.dart';
 
@@ -40,7 +39,7 @@ class AdminShell extends ConsumerWidget {
   final String location;
   final Widget child;
 
-  /// Defaults to signing out of Firebase.
+  /// Defaults to signing out through the auth service.
   final VoidCallback? onSignOut;
 
   @override
@@ -48,7 +47,7 @@ class AdminShell extends ConsumerWidget {
     final access = ref.watch(adminAccessProvider).value;
     // The router only opens the shell for a granted admin.
     if (access is! Granted) return child;
-    final signOut = onSignOut ?? () => FirebaseAuth.instance.signOut();
+    final signOut = onSignOut ?? () => ref.read(authServiceProvider).signOut();
     final wide = MediaQuery.sizeOf(context).width >= AppLayout.sideNav;
 
     if (wide) {
