@@ -4,14 +4,12 @@ import 'package:flutter/material.dart';
 /// colours, radii and shadows live here.
 abstract final class AppColors {
   static const primary = Color(0xFFA8322A);
-  static const primaryDark = Color(0xFF8E2A23);
   static const page = Color(0xFFFBF6F2);
   static const surface = Color(0xFFF6EDE7);
   static const card = Color(0xFFFFFFFF);
   static const border = Color(0xFFEFE3DC);
   static const text = Color(0xFF2E1B16);
   static const textMuted = Color(0xFF7A6660);
-  static const accent = Color(0xFFC8553D);
 }
 
 abstract final class AppRadii {

@@ -19,10 +19,9 @@ class CartFab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     if (cart.lines.isEmpty) return const SizedBox.shrink();
-    final total = cart.lines.fold<int>(
-      0,
-      (s, l) => s + (CartLineView.resolve(l, menu).price?.total ?? 0),
-    );
+    final total = CartLineView.pricedTotal([
+      for (final l in cart.lines) CartLineView.resolve(l, menu),
+    ]);
     return FloatingActionButton.extended(
       onPressed: () => context.push('/cart'),
       backgroundColor: AppColors.primary,

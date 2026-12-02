@@ -2,15 +2,15 @@ import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storefront/features/cart/domain/cart.dart';
-import 'package:storefront/features/offers/data/offers_repository.dart';
 import 'package:storefront/features/offers/domain/cart_offer.dart';
+import 'package:storefront/features/offers/domain/offer_repositories.dart';
 import 'package:storefront/features/offers/presentation/offers_providers.dart';
 
 import '../cart/cart_test.dart' show sel;
 import '../checkout/order_scenarios_test.dart' show menuWith;
 
 /// Coupons by code, without a server.
-class FakeOffers implements OffersRepository {
+class FakeCoupons implements CouponRepository {
   final asked = <String>[];
   bool offline = false;
 
@@ -28,19 +28,13 @@ class FakeOffers implements OffersRepository {
           )
         : null;
   }
-
-  @override
-  Stream<List<Offer>> watchActive() => Stream.value(const []);
-
-  @override
-  Future<List<Offer>> activeFromServer() async => const [];
 }
 
 void main() {
   test('a typed coupon is looked up by its one stored form', () async {
-    final repo = FakeOffers();
+    final repo = FakeCoupons();
     final c = ProviderContainer(
-      overrides: [offersRepositoryProvider.overrideWithValue(repo)],
+      overrides: [couponRepositoryProvider.overrideWithValue(repo)],
     );
     addTearDown(c.dispose);
     final coupon = c.read(couponProvider.notifier);

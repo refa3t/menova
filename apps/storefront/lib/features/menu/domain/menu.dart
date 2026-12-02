@@ -68,6 +68,17 @@ class Menu {
   /// or null if none is pending: the menu must be seen again then.
   final DateTime? nextAvailabilityChange;
 
+  /// The shown product with [productId] and its category, or null when it
+  /// is not on the menu (hidden, stopped or gone).
+  ({MenuCategory category, Product product})? findProduct(String productId) {
+    for (final c in categories) {
+      for (final p in c.products) {
+        if (p.id == productId) return (category: c, product: p);
+      }
+    }
+    return null;
+  }
+
   /// Whether the ingredient exists and is available at [at].
   bool ingredientAvailable(String id) =>
       ingredients[id]?.isAvailableAt(at) ?? false;

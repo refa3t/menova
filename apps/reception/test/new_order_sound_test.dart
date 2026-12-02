@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reception/features/orders/presentation/new_order_sound.dart';
+import 'package:reception/features/orders/data/new_order_sound.dart';
+import 'package:reception/features/orders/domain/new_order_alert.dart';
 
 class FakePlayer implements AlertPlayer {
   FakePlayer(this.name, this.log, {this.fails = false});

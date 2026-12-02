@@ -2,17 +2,22 @@
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storefront/core/storage/storage_providers.dart';
 import 'package:storefront/features/cart/presentation/cart_providers.dart';
+import 'package:storefront/features/checkout/domain/price_diff.dart';
 import 'package:storefront/features/checkout/presentation/checkout_controller.dart';
-import 'package:storefront/features/delivery/data/geo_locator.dart';
-import 'package:storefront/features/delivery/data/route_service.dart';
+import 'package:storefront/features/checkout/presentation/checkout_providers.dart';
+import 'package:storefront/features/checkout/presentation/checkout_state.dart';
 import 'package:storefront/features/delivery/domain/delivery_quote.dart';
+import 'package:storefront/features/delivery/domain/delivery_services.dart';
 import 'package:storefront/features/delivery/presentation/delivery_controller.dart';
+import 'package:storefront/features/delivery/presentation/delivery_providers.dart';
 import 'package:storefront/features/menu/presentation/menu_providers.dart';
+import 'package:storefront/features/offers/presentation/offers_providers.dart';
 
 import '../cart/cart_test.dart' show sel;
 import '../checkout/order_scenarios_test.dart' show FakeGateway, menuWith;
+import '../helpers/fakes.dart';
 
 class FakeLocator implements GeoLocator {
   Object? error;
@@ -47,31 +52,28 @@ StoreSettings settingsWith({int perKm = 600}) => StoreSettings(
 );
 
 void main() {
-  late SharedPreferences prefs;
   late FakeLocator locator;
   late FakeRoute route;
   late FakeGateway gateway;
-  late StoreSettings settings;
+  late FakeStoreSettings settings;
   late ProviderContainer c;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    prefs = await SharedPreferences.getInstance();
     locator = FakeLocator();
     route = FakeRoute();
     gateway = FakeGateway();
-    settings = settingsWith();
+    settings = FakeStoreSettings(settingsWith());
     c = ProviderContainer(
       overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
+        keyValueStoreProvider.overrideWithValue(InMemoryKeyValueStore()),
         menuProvider.overrideWith((ref) async => menuWith()),
         freshMenuProvider.overrideWithValue(() async => menuWith()),
         freshOffersProvider.overrideWithValue(() async => const []),
-        guestUidProvider.overrideWithValue(() async => 'guest-1'),
+        guestIdentityProvider.overrideWithValue(const FakeGuestIdentity()),
         orderGatewayProvider.overrideWithValue(gateway),
         geoLocatorProvider.overrideWithValue(locator),
         routeServiceProvider.overrideWithValue(route),
-        storeSettingsLoaderProvider.overrideWithValue(() async => settings),
+        storeSettingsRepositoryProvider.overrideWithValue(settings),
       ],
     );
     c.listen(deliveryProvider, (_, _) {});
@@ -144,13 +146,13 @@ void main() {
     'a changed delivery rate is shown before sending, then re-priced',
     () async {
       final guest = await quotedGuest();
-      settings = settingsWith(perKm: 700); // Admin changed the rate.
+      settings.settings = settingsWith(perKm: 700); // Admin changed the rate.
       await c
           .read(checkoutProvider.notifier)
           .confirm(customer: guest, notes: '', shownDeliveryFee: 3000);
       final changed = c.read(checkoutProvider) as CheckoutPriceChanged;
       final d = changed.diffs.single;
-      expect(d.lineId, CheckoutController.deliveryLineId);
+      expect(d.lineId, PriceDiff.deliveryLineId);
       expect((d.shown, d.current), (3000, 3500));
       expect(gateway.orders, isEmpty);
 
