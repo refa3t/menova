@@ -3,11 +3,27 @@
 /// record staff/{lowercased email} once the email is verified; Firestore
 /// rules check the same (hasRole). The owner is a claim only.
 enum AdminRole {
-  owner('owner'),
-  menuManager('menu_manager');
+  /// Manages everything.
+  owner('owner', AdminArea.values),
 
-  const AdminRole(this.claim);
+  /// Manages the menu content only (never the store settings, sales
+  /// reports, the audit log or staff).
+  menuManager('menu_manager', [
+    AdminArea.products,
+    AdminArea.ingredients,
+    AdminArea.drafts,
+    AdminArea.assets,
+    AdminArea.categories,
+    AdminArea.offers,
+    AdminArea.catalogCheck,
+  ]);
+
+  const AdminRole(this.claim, this.areas);
   final String claim;
+
+  /// The sections this role manages. A new role or section is a change to
+  /// this data, not to [canManage].
+  final List<AdminArea> areas;
 
   static AdminRole? fromClaim(Object? claim) {
     for (final r in values) {
@@ -40,22 +56,7 @@ enum AdminArea {
 
 /// The owner manages everything; a menu manager manages the menu content
 /// only (never the store settings, sales reports or the audit log).
-bool canManage(AdminRole role, AdminArea area) => switch (role) {
-  AdminRole.owner => true,
-  AdminRole.menuManager => switch (area) {
-    AdminArea.products ||
-    AdminArea.ingredients ||
-    AdminArea.drafts ||
-    AdminArea.assets ||
-    AdminArea.categories ||
-    AdminArea.offers ||
-    AdminArea.catalogCheck => true,
-    AdminArea.settings ||
-    AdminArea.reports ||
-    AdminArea.audit ||
-    AdminArea.staff => false,
-  },
-};
+bool canManage(AdminRole role, AdminArea area) => role.areas.contains(area);
 
 sealed class AdminAccess {
   const AdminAccess();

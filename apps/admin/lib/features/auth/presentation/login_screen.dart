@@ -1,19 +1,21 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/brand_mark.dart';
 import '../../../core/widgets/credit_line.dart';
+import '../data/auth_providers.dart';
+import '../domain/auth_service.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -34,25 +36,21 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _email.text.trim(),
-        password: _password.text,
-      );
-    } on FirebaseAuthException catch (e) {
-      setState(
-        () => _error = switch (e.code) {
-          'invalid-credential' ||
-          'wrong-password' ||
-          'user-not-found' ||
-          'invalid-email' => AppStrings.loginInvalid,
-          'too-many-requests' => AppStrings.loginTooMany,
-          _ => AppStrings.loginFailed,
-        },
-      );
+      await ref
+          .read(authServiceProvider)
+          .signInWithEmail(email: _email.text.trim(), password: _password.text);
+    } on AuthException catch (e) {
+      setState(() => _error = _messageOf(e.failure));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  static String _messageOf(AuthFailure failure) => switch (failure) {
+    AuthFailure.invalidCredentials => AppStrings.loginInvalid,
+    AuthFailure.tooManyRequests => AppStrings.loginTooMany,
+    AuthFailure.other => AppStrings.loginFailed,
+  };
 
   @override
   Widget build(BuildContext context) {

@@ -13,6 +13,23 @@ class AuditEntry {
     required this.after,
   });
 
+  /// An entry as stored: [at] is the server time, already converted by the
+  /// data layer. Throws when a required field is missing.
+  factory AuditEntry.fromJson(
+    String id,
+    Map<String, dynamic> j, {
+    DateTime? at,
+  }) => AuditEntry(
+    id: id,
+    action: j['action'] as String,
+    target: j['target'] as String,
+    by: j['by'] as String,
+    byEmail: j['byEmail'] as String?,
+    at: at,
+    before: (j['before'] as Map?)?.cast<String, dynamic>(),
+    after: (j['after'] as Map).cast<String, dynamic>(),
+  );
+
   final String id;
   final String action;
   final String target;

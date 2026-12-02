@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
-import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
-import '../data/audited_writer.dart';
+import '../../../core/widgets/form_parts.dart';
+import '../../audit/data/audit_providers.dart';
+import '../../audit/domain/audited_writer.dart';
+import '../../auth/data/auth_providers.dart';
 import '../data/catalog_providers.dart';
+import '../domain/store_settings_form.dart';
 
 /// The owner's store settings (P3-05): where deliveries start and how they
 /// are priced. The order rules price every new delivery from this document.
@@ -49,79 +51,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _save() async {
-    final who = ref.read(adminAccessProvider).value;
+    final who = ref.read(grantedAdminProvider);
     final original = _original;
-    if (who is! Granted || original == null || _saving) return;
-    final lat = double.tryParse(_lat.text.trim());
-    final lng = double.tryParse(_lng.text.trim());
-    final perKm = AppStrings.parseEgp(_perKm.text);
-    final minFee = AppStrings.parseEgp(_minFee.text);
-    final maxKm = double.tryParse(_maxKm.text.trim());
-    if (lat == null ||
-        lng == null ||
-        lat.abs() > 90 ||
-        lng.abs() > 180 ||
-        perKm == null ||
-        minFee == null ||
-        maxKm == null ||
-        maxKm <= 0) {
+    if (who == null || original == null || _saving) return;
+    final after = parseStoreSettings(
+      lat: _lat.text,
+      lng: _lng.text,
+      perKm: _perKm.text,
+      minFee: _minFee.text,
+      maxKm: _maxKm.text,
+      dayEndHour: _dayEndHour,
+    );
+    if (after == null) {
       setState(() => _error = AppStrings.invalidNumber);
       return;
     }
-    final after = StoreSettings(
-      location: LatLng(lat, lng),
-      delivery: DeliverySettings(
-        perKm: perKm,
-        minFee: minFee,
-        maxDistanceMeters: (maxKm * 1000).round(),
-      ),
-      dayEndHour: _dayEndHour,
-    );
     setState(() {
       _error = null;
       _saving = true;
     });
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref
+    final saved = await runWithFeedback(
+      ScaffoldMessenger.of(context),
+      () => ref
           .read(auditedWriterProvider)
-          .write(
-            who: who,
-            action: 'saveStoreSettings',
-            path: 'settings/store',
-            before: original.toJson(),
-            after: after.toJson(),
-          );
-      _original = after;
-      messenger.showSnackBar(const SnackBar(content: Text(AppStrings.saved)));
-    } on Object {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.saveFailed)),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+          .apply(who, storeSettingsChange(original, after)),
+      done: AppStrings.saved,
+    );
+    if (saved) _original = after;
+    if (mounted) setState(() => _saving = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(storeSettingsProvider).value;
-    if (settings == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
+    if (settings == null) return const LoadingPage();
     _load(settings);
-    Widget field(TextEditingController c, String label) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: c,
-        keyboardType: const TextInputType.numberWithOptions(
-          decimal: true,
-          signed: true,
-        ),
-        textDirection: TextDirection.ltr,
-        decoration: InputDecoration(labelText: label),
-      ),
-    );
+    final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: const AdminAppBar(title: Text(AppStrings.settings)),
       body: Center(
@@ -130,53 +95,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text(
-                AppStrings.storeLocation,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              Text(AppStrings.storeLocation, style: text.titleMedium),
               const SizedBox(height: 8),
-              field(_lat, AppStrings.lat),
-              field(_lng, AppStrings.lng),
+              _NumberField(_lat, AppStrings.lat),
+              _NumberField(_lng, AppStrings.lng),
               SelectableText(
                 'https://www.google.com/maps/search/?api=1&query='
                 '${_lat.text},${_lng.text}',
-                style: Theme.of(context).textTheme.bodySmall,
+                style: text.bodySmall,
               ),
               const SizedBox(height: 20),
-              Text(
-                AppStrings.deliveryNote,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text(AppStrings.deliveryNote, style: text.bodySmall),
               const SizedBox(height: 8),
-              field(_perKm, AppStrings.perKm),
-              field(_minFee, AppStrings.minFee),
-              field(_maxKm, AppStrings.maxKm),
+              _NumberField(_perKm, AppStrings.perKm),
+              _NumberField(_minFee, AppStrings.minFee),
+              _NumberField(_maxKm, AppStrings.maxKm),
               const SizedBox(height: 8),
-              Text(
-                AppStrings.dayEndHour,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                AppStrings.dayEndNote,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                initialValue: _dayEndHour,
-                decoration: const InputDecoration(
-                  labelText: AppStrings.dayEndHour,
-                ),
-                items: [
-                  for (var h = 0; h < 24; h++)
-                    DropdownMenuItem(
-                      value: h,
-                      child: Text(AppStrings.hourLabel(h)),
-                    ),
-                ],
-                onChanged: (h) {
-                  if (h != null) setState(() => _dayEndHour = h);
-                },
+              _DayEndField(
+                hour: _dayEndHour,
+                onChanged: (h) => setState(() => _dayEndHour = h),
               ),
               const SizedBox(height: 12),
               if (_error != null)
@@ -188,18 +125,62 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton(
-            onPressed: _saving ? null : _save,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-            child: Text(_saving ? AppStrings.saving : AppStrings.save),
-          ),
-        ),
+      bottomNavigationBar: SaveBar(saving: _saving, onSave: _save),
+    );
+  }
+}
+
+/// A signed decimal number (LTR), with room below it.
+class _NumberField extends StatelessWidget {
+  const _NumberField(this.controller, this.label);
+
+  final TextEditingController controller;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(
+        decimal: true,
+        signed: true,
       ),
+      textDirection: TextDirection.ltr,
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
+}
+
+/// The hour the business day ends («stop for the day» lasts until then).
+class _DayEndField extends StatelessWidget {
+  const _DayEndField({required this.hour, required this.onChanged});
+
+  final int hour;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(AppStrings.dayEndHour, style: text.titleMedium),
+        const SizedBox(height: 4),
+        Text(AppStrings.dayEndNote, style: text.bodySmall),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<int>(
+          initialValue: hour,
+          decoration: const InputDecoration(labelText: AppStrings.dayEndHour),
+          items: [
+            for (var h = 0; h < 24; h++)
+              DropdownMenuItem(value: h, child: Text(AppStrings.hourLabel(h))),
+          ],
+          onChanged: (h) {
+            if (h != null) onChanged(h);
+          },
+        ),
+      ],
     );
   }
 }

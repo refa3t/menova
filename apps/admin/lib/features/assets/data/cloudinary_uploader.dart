@@ -3,18 +3,12 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Where an uploaded file lives: what Cloudinary returned is the source of
-/// truth (CLAUDE.md 3.1), never a guessed URL.
-class UploadedFile {
-  const UploadedFile({required this.publicId, required this.secureUrl});
-  final String publicId;
-  final String secureUrl;
-}
+import '../domain/image_uploader.dart';
 
 /// Uploads through the project's unsigned preset `menova` (CLAUDE.md 3.1):
 /// no secret in the client. Overwrite is off in the preset, so every upload
 /// is a new file and the old one stays for rollback.
-class CloudinaryUploader {
+class CloudinaryUploader implements ImageUploader {
   CloudinaryUploader({http.Client? client}) : _client = client ?? http.Client();
 
   static const cloudName = 'etdgj6d8';
@@ -23,6 +17,7 @@ class CloudinaryUploader {
 
   final http.Client _client;
 
+  @override
   Future<UploadedFile> upload(Uint8List bytes, String filename) async {
     final req =
         http.MultipartRequest(

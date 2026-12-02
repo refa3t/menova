@@ -1,4 +1,6 @@
-import 'package:admin/features/catalog/domain/catalog_list.dart';
+import 'package:admin/features/audit/domain/audited_change.dart';
+import 'package:admin/features/catalog/domain/availability_changes.dart';
+import 'package:admin/features/catalog/domain/catalog_filters.dart';
 import 'package:category_definitions/category_definitions.dart';
 import 'package:core/core.dart';
 import 'package:flutter_test/flutter_test.dart';
