@@ -24,19 +24,13 @@ Future<void> main(List<String> args) async {
     '${settings.location}, ${settings.delivery.toJson()}',
   );
   if (args.contains('--dry-run')) return;
-  final token = await firebaseToken();
+  final store = await FirestoreRestStore.staging();
   // Once the owner edits the settings from the admin panel (P3-05), they
   // own them: keep them unless --force.
   if (!args.contains('--force') &&
-      (await adminEditedIds(
-        stagingProjectId,
-        token,
-        'settings',
-      )).contains('store')) {
+      (await store.adminEditedIds('settings')).contains('store')) {
     print('kept admin-edited settings/store (pass --force to overwrite)');
     return;
   }
-  await batchWrite(stagingProjectId, token, {
-    'settings/store': settings.toJson(),
-  });
+  await store.writeAll({'settings/store': settings.toJson()});
 }
