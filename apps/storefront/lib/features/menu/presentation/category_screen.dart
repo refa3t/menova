@@ -1,4 +1,3 @@
-import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +9,7 @@ import '../../../core/widgets/credit_footer.dart';
 import '../../../core/widgets/feature_strip.dart';
 import '../../../core/widgets/top_bar.dart';
 import '../../cart/presentation/cart_fab.dart';
+import '../domain/category_filter.dart';
 import '../domain/menu.dart';
 import 'menu_providers.dart';
 import 'menu_widgets.dart';
@@ -27,10 +27,18 @@ class CategoryScreen extends ConsumerStatefulWidget {
 }
 
 class _CategoryScreenState extends ConsumerState<CategoryScreen> {
-  String? _groupId; // null = all
-  String _query = '';
+  var _filter = const CategoryFilter();
 
-  void _search(String q) => setState(() => _query = q.trim().toLowerCase());
+  void _search(String q) => setState(
+    () => _filter = CategoryFilter(
+      groupId: _filter.groupId,
+      query: CategoryFilter.normalize(q),
+    ),
+  );
+
+  void _selectGroup(String? id) => setState(
+    () => _filter = CategoryFilter(groupId: id, query: _filter.query),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -70,32 +78,12 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
     );
   }
 
-  bool _matches(Product p, Menu menu) {
-    if (_query.isEmpty) return true;
-    final names = [
-      p.name,
-      AppStrings.localized(p.name, p.names),
-      for (final d in p.defaults)
-        if (menu.ingredients[d.ingredientId] case final i?) ...[
-          i.name,
-          AppStrings.localized(i.name, i.names),
-        ],
-    ];
-    return names.any((n) => n.toLowerCase().contains(_query));
-  }
-
   Widget _body(BuildContext context, Menu menu, MenuCategory category) {
     final width = MediaQuery.sizeOf(context).width;
     final gutter = AppLayout.gutter(width);
     final def = category.definition;
-    final groups = [
-      for (final g in def.productGroups)
-        if (category.products.any((p) => p.groupId == g.id)) g,
-    ];
-    final products = [
-      for (final p in category.products)
-        if ((_groupId == null || p.groupId == _groupId) && _matches(p, menu)) p,
-    ];
+    final groups = CategoryFilter.groupsOf(category);
+    final products = _filter.products(category, menu);
 
     return SingleChildScrollView(
       child: Center(
@@ -150,15 +138,15 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
                       GroupChip(
                         label: AppStrings.allGroups,
                         icon: Icons.grid_view_rounded,
-                        selected: _groupId == null,
-                        onTap: () => setState(() => _groupId = null),
+                        selected: _filter.groupId == null,
+                        onTap: () => _selectGroup(null),
                       ),
                       for (final g in groups)
                         GroupChip(
                           label: AppStrings.localized(g.name, g.names),
                           icon: Icons.restaurant_menu,
-                          selected: _groupId == g.id,
-                          onTap: () => setState(() => _groupId = g.id),
+                          selected: _filter.groupId == g.id,
+                          onTap: () => _selectGroup(g.id),
                         ),
                     ],
                   ),

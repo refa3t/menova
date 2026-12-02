@@ -5,30 +5,10 @@ import 'package:crypto/crypto.dart';
 import 'package:pricing/pricing.dart';
 
 import '../../../core/strings/app_strings.dart';
-
 import '../../cart/domain/cart.dart';
 import '../../menu/domain/menu.dart';
 import '../../offers/domain/cart_offer.dart';
-
-/// A price difference found when re-pricing the cart against fresh data
-/// right before sending (scenario 4, CLAUDE.md 5.2).
-class PriceDiff {
-  const PriceDiff({
-    required this.lineId,
-    required this.productName,
-    required this.shown,
-    required this.current,
-  });
-
-  final String lineId;
-  final String productName;
-
-  /// Total the customer saw (piasters), null if the line could not be priced.
-  final int? shown;
-
-  /// Total from fresh data, null if the line is no longer available.
-  final int? current;
-}
+import 'price_diff.dart';
 
 /// Thrown when the cart cannot be turned into an order.
 class OrderBuildException implements Exception {
@@ -46,51 +26,48 @@ abstract final class OrderBuilder {
   ];
 
   static OrderItem _item(CartLine line, Menu menu) {
+    final found = menu.findProduct(line.selection.productId);
+    if (found == null) throw OrderBuildException(line.lineId);
+    final (:category, :product) = found;
     final s = line.selection;
-    for (final c in menu.categories) {
-      for (final p in c.products) {
-        if (p.id != s.productId) continue;
-        final def = c.definition;
-        final PriceBreakdown price;
-        try {
-          price = priceItem(
-            definition: def,
-            product: p,
-            ingredients: menu.ingredients,
-            selection: s,
-            itemQty: line.qty,
-          );
-        } on PricingException {
-          throw OrderBuildException(line.lineId);
-        }
-        final extras = s.extras(p.defaults);
-        if (extras.keys.any((id) => !menu.ingredientAvailable(id))) {
-          throw OrderBuildException(line.lineId);
-        }
-        final ids = {
-          ...s.ingredients.keys,
-          ...p.defaults.map((d) => d.ingredientId),
-        };
-        return OrderItem(
-          lineId: line.lineId,
-          selection: s,
-          price: price,
-          productName: p.name,
-          sizeName: def.sizes.where((x) => x.id == s.sizeId).firstOrNull?.name,
-          optionNames: {
-            for (final g in def.optionGroups)
-              if (g.choices.length > 1)
-                for (final ch in g.choices)
-                  if (ch.id == s.options[g.id]) ch.id: ch.name,
-          },
-          ingredientNames: {
-            for (final id in ids) id: menu.ingredients[id]?.name ?? id,
-          },
-          defaultQty: {for (final d in p.defaults) d.ingredientId: d.qty},
-        );
-      }
+    final def = category.definition;
+    final PriceBreakdown price;
+    try {
+      price = priceItem(
+        definition: def,
+        product: product,
+        ingredients: menu.ingredients,
+        selection: s,
+        itemQty: line.qty,
+      );
+    } on PricingException {
+      throw OrderBuildException(line.lineId);
     }
-    throw OrderBuildException(line.lineId);
+    final extras = s.extras(product.defaults);
+    if (extras.keys.any((id) => !menu.ingredientAvailable(id))) {
+      throw OrderBuildException(line.lineId);
+    }
+    final ids = {
+      ...s.ingredients.keys,
+      ...product.defaults.map((d) => d.ingredientId),
+    };
+    return OrderItem(
+      lineId: line.lineId,
+      selection: s,
+      price: price,
+      productName: product.name,
+      sizeName: def.sizes.where((x) => x.id == s.sizeId).firstOrNull?.name,
+      optionNames: {
+        for (final g in def.optionGroups)
+          if (g.choices.length > 1)
+            for (final ch in g.choices)
+              if (ch.id == s.options[g.id]) ch.id: ch.name,
+      },
+      ingredientNames: {
+        for (final id in ids) id: menu.ingredients[id]?.name ?? id,
+      },
+      defaultQty: {for (final d in product.defaults) d.ingredientId: d.qty},
+    );
   }
 
   /// Lines whose price differs between what was shown and fresh data, or
@@ -104,16 +81,14 @@ abstract final class OrderBuilder {
       }
     }
 
-    String name(CartLine l) {
-      for (final c in fresh.categories) {
-        for (final p in c.products) {
-          if (p.id == l.selection.productId) {
-            return AppStrings.localized(p.name, p.names);
-          }
-        }
-      }
-      return l.selection.productId;
-    }
+    String name(CartLine l) =>
+        switch (fresh.findProduct(l.selection.productId)) {
+          (:final product, category: _) => AppStrings.localized(
+            product.name,
+            product.names,
+          ),
+          null => l.selection.productId,
+        };
 
     return [
       for (final l in cart.lines)

@@ -1,15 +1,15 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
-import '../data/menu_repository.dart';
+import '../../../core/time/clock.dart';
 import '../domain/menu.dart';
+import '../domain/menu_repository.dart';
 
+/// Where the menu is read from; provided by `main` (Firestore).
 final menuRepositoryProvider = Provider<MenuRepository>(
-  (ref) => MenuRepository(FirebaseFirestore.instance),
+  (ref) => throw UnimplementedError('Provided by main()'),
 );
 
 /// The raw menu collections, loaded once (see [reloadMenu]).
@@ -26,9 +26,9 @@ final availabilityClockProvider = NotifierProvider<AvailabilityClock, DateTime>(
 
 class AvailabilityClock extends Notifier<DateTime> {
   @override
-  DateTime build() => DateTime.now();
+  DateTime build() => ref.read(clockProvider).now();
 
-  void tick() => state = DateTime.now();
+  void tick() => state = ref.read(clockProvider).now();
 }
 
 /// Longest single wait: a far-off time is reached in steps, as browsers
@@ -43,11 +43,8 @@ final menuProvider = FutureProvider<Menu>((ref) async {
   final source = await ref.watch(menuSourceProvider.future);
   final menu = source.at(now);
   if (menu.nextAvailabilityChange case final next?) {
-    var wait = next.difference(DateTime.now());
-    if (wait.isNegative) wait = Duration.zero;
-    if (wait > _maxWait) wait = _maxWait;
     final timer = Timer(
-      wait,
+      _waitUntil(next, ref.read(clockProvider).now()),
       () => ref.read(availabilityClockProvider.notifier).tick(),
     );
     ref.onDispose(timer.cancel);
@@ -55,20 +52,25 @@ final menuProvider = FutureProvider<Menu>((ref) async {
   return menu;
 });
 
+Duration _waitUntil(DateTime next, DateTime now) {
+  final wait = next.difference(now);
+  if (wait.isNegative) return Duration.zero;
+  return wait > _maxWait ? _maxWait : wait;
+}
+
+/// The menu straight from the server (never the cache), seen now: used to
+/// re-price the cart right before an order is sent.
+final freshMenuProvider = Provider<Future<Menu> Function()>(
+  (ref) => () async {
+    final source = await ref
+        .read(menuRepositoryProvider)
+        .loadSource(fromServer: true);
+    return source.at(ref.read(clockProvider).now());
+  },
+);
+
 /// Loads the menu again from Firestore (retry, corrected prices).
 void reloadMenu(void Function(ProviderOrFamily provider) invalidate) {
   invalidate(menuSourceProvider);
   invalidate(menuProvider);
-}
-
-/// Warms the image cache for every product card in the menu.
-Future<void> precacheMenuImages(BuildContext context, Menu menu) async {
-  final urls = {
-    for (final c in menu.categories)
-      for (final p in c.products) menu.cardImageUrl(p, c.definition),
-  }.whereType<String>();
-  await Future.wait([
-    for (final url in urls)
-      precacheImage(NetworkImage(url), context, onError: (_, _) {}),
-  ]);
 }

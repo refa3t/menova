@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/cart/presentation/cart_providers.dart';
+import '../storage/storage_providers.dart';
 import 'app_strings.dart';
 
 /// The chosen display language, saved on the device. English by default.
@@ -13,13 +13,13 @@ class LanguageController extends Notifier<AppLanguage> {
 
   @override
   AppLanguage build() {
-    final saved = ref.read(sharedPreferencesProvider).getString(_key);
+    final saved = ref.read(keyValueStoreProvider).read(_key);
     return AppLanguage.values.where((l) => l.code == saved).firstOrNull ??
         AppLanguage.en;
   }
 
   void toggle() {
     state = state == AppLanguage.en ? AppLanguage.ar : AppLanguage.en;
-    ref.read(sharedPreferencesProvider).setString(_key, state.code);
+    ref.read(keyValueStoreProvider).write(_key, state.code);
   }
 }

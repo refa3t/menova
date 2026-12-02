@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../strings/app_strings.dart';
 import '../theme/app_theme.dart';
-import 'top_bar.dart';
+import 'nav_item.dart';
 
 /// Navigation for narrow screens (HOME_SCREEN.md 2.2): the header links in
 /// a side drawer.
@@ -20,19 +20,18 @@ class AppDrawer extends StatelessWidget {
       action();
     }
 
-    Widget item(NavItem i, IconData icon, String label, VoidCallback onTap) =>
-        ListTile(
-          leading: Icon(icon, color: i == active ? AppColors.primary : null),
-          title: Text(
-            label,
-            style: TextStyle(
-              fontWeight: i == active ? FontWeight.w700 : FontWeight.w500,
-              color: i == active ? AppColors.primary : AppColors.text,
-            ),
-          ),
-          minTileHeight: 52,
-          onTap: () => go(onTap),
-        );
+    Widget item(NavItem i) => ListTile(
+      leading: Icon(i.icon, color: i == active ? AppColors.primary : null),
+      title: Text(
+        i.label,
+        style: TextStyle(
+          fontWeight: i == active ? FontWeight.w700 : FontWeight.w500,
+          color: i == active ? AppColors.primary : AppColors.text,
+        ),
+      ),
+      minTileHeight: 52,
+      onTap: () => go(() => i.open(context, onMenuTap: onMenuTap)),
+    );
 
     return Drawer(
       backgroundColor: AppColors.page,
@@ -51,30 +50,7 @@ class AppDrawer extends StatelessWidget {
               ),
             ),
             const Divider(),
-            item(
-              NavItem.home,
-              Icons.home_outlined,
-              AppStrings.navHome,
-              () => context.go('/'),
-            ),
-            item(
-              NavItem.menu,
-              Icons.restaurant_menu,
-              AppStrings.navMenu,
-              onMenuTap ?? () => context.go('/'),
-            ),
-            item(
-              NavItem.about,
-              Icons.info_outline,
-              AppStrings.navAbout,
-              () => context.push('/about'),
-            ),
-            item(
-              NavItem.contact,
-              Icons.call_outlined,
-              AppStrings.navContact,
-              () => context.push('/about'),
-            ),
+            for (final i in NavItem.values) item(i),
             ListTile(
               leading: const Icon(Icons.shopping_bag_outlined),
               title: Text(AppStrings.cart),

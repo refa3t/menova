@@ -1,16 +1,25 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../data/firebase_staff_auth.dart';
+import '../domain/staff_auth.dart';
 
-class LoginScreen extends StatefulWidget {
+/// The message for a refused sign-in.
+String loginErrorText(AuthError error) => switch (error) {
+  AuthError.invalidCredentials => AppStrings.loginInvalid,
+  AuthError.tooManyRequests => AppStrings.loginTooMany,
+  AuthError.failed => AppStrings.loginFailed,
+};
+
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -31,21 +40,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _email.text.trim(),
-        password: _password.text,
-      );
-    } on FirebaseAuthException catch (e) {
-      setState(
-        () => _error = switch (e.code) {
-          'invalid-credential' ||
-          'wrong-password' ||
-          'user-not-found' ||
-          'invalid-email' => AppStrings.loginInvalid,
-          'too-many-requests' => AppStrings.loginTooMany,
-          _ => AppStrings.loginFailed,
-        },
-      );
+      await ref
+          .read(staffAuthProvider)
+          .signIn(email: _email.text.trim(), password: _password.text);
+    } on AuthException catch (e) {
+      setState(() => _error = loginErrorText(e.error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -5,8 +5,9 @@ import '../../features/cart/presentation/cart_button.dart';
 import '../strings/app_strings.dart';
 import '../theme/app_theme.dart';
 import 'language_button.dart';
+import 'nav_item.dart';
 
-enum NavItem { home, menu, about, contact }
+export 'nav_item.dart' show NavItem;
 
 /// Site header (reference design): logo, links, optional search, cart and
 /// language. Links collapse on narrow screens.
@@ -38,18 +39,6 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= AppLayout.desktop;
     final gutter = AppLayout.gutter(width);
-    void go(NavItem item) => switch (item) {
-      NavItem.home => context.go('/'),
-      NavItem.menu => onMenuTap != null ? onMenuTap!() : context.go('/'),
-      NavItem.about || NavItem.contact => context.push('/about'),
-    };
-    String label(NavItem i) => switch (i) {
-      NavItem.home => AppStrings.navHome,
-      NavItem.menu => AppStrings.navMenu,
-      NavItem.about => AppStrings.navAbout,
-      NavItem.contact => AppStrings.navContact,
-    };
-
     return Material(
       color: AppColors.page,
       child: SafeArea(
@@ -97,9 +86,9 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
               if (wide)
                 for (final item in NavItem.values)
                   _NavLink(
-                    label: label(item),
+                    label: item.label,
                     active: item == active,
-                    onTap: () => go(item),
+                    onTap: () => item.open(context, onMenuTap: onMenuTap),
                   ),
               if (wide) const Spacer(),
               if (onSearch != null && width >= AppLayout.tablet)

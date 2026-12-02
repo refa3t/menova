@@ -2,6 +2,7 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/strings/app_strings.dart';
+import 'order_labels.dart';
 
 /// Kitchen ticket (P1-F06): black on white, sized for an 80mm thermal roll,
 /// built only from the order's frozen data. "بدون X" lines are bold and
@@ -36,7 +37,7 @@ class KitchenTicket extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '#${AppStrings.shortReference(order.id)}',
+              AppStrings.reference(order.id),
               textAlign: TextAlign.center,
               textDirection: TextDirection.ltr,
               style: bold.copyWith(fontSize: 22),
@@ -55,58 +56,36 @@ class KitchenTicket extends StatelessWidget {
             ),
             rule(),
             for (final item in order.items) ...[
-              Text(
-                '${item.qty} × ${item.productName}',
-                style: bold.copyWith(fontSize: 15),
-              ),
-              if ([
-                item.sizeName,
-                ...item.optionNames.values,
-              ].nonNulls.isNotEmpty)
-                Text(
-                  [
-                    item.sizeName,
-                    ...item.optionNames.values,
-                  ].nonNulls.join(' · '),
-                ),
+              Text(item.title, style: bold.copyWith(fontSize: 15)),
+              if (item.choices.isNotEmpty) Text(item.choices),
               for (final e in item.extras.entries)
-                Text(
-                  '+ ${item.ingredientNames[e.key] ?? e.key}'
-                  '${e.value > 1 ? ' ×${e.value}' : ''}',
-                  style: bold,
-                ),
+                Text(item.extraLabel(e.key, e.value), style: bold),
               for (final id in item.removed)
                 Container(
                   margin: const EdgeInsets.symmetric(vertical: 2),
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(border: Border.all(width: 1.5)),
                   child: Text(
-                    '${AppStrings.without} ${item.ingredientNames[id] ?? id}',
+                    item.withoutLabel(id),
                     style: bold.copyWith(fontSize: 15),
                   ),
                 ),
-              if (item.selection.notes.isNotEmpty)
-                Text(
-                  '${AppStrings.notes}: ${item.selection.notes}',
-                  style: bold,
-                ),
+              if (item.notesLabel case final notes?) Text(notes, style: bold),
               const SizedBox(height: 6),
             ],
-            if (order.notes.isNotEmpty) ...[
+            if (order.notesLabel case final notes?) ...[
               rule(),
-              Text('${AppStrings.orderNotes}: ${order.notes}', style: bold),
+              Text(notes, style: bold),
             ],
             rule(),
             Text('${c.name} · ${c.phone}', textDirection: TextDirection.rtl),
             if (c.address != null) Text(c.address!),
             if (c.distanceMeters != null)
               Text(AppStrings.distance(c.distanceMeters!)),
-            if (order.offer case final o?)
+            if (order.discountLabel case final label?)
               Row(
                 children: [
-                  Expanded(
-                    child: Text(AppStrings.discountOf(o.code ?? o.name)),
-                  ),
+                  Expanded(child: Text(label)),
                   const SizedBox(width: 8),
                   Text('− ${AppStrings.price(order.discount)}'),
                 ],

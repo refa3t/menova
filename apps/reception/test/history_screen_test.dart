@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reception/core/strings/app_strings.dart';
-import 'package:reception/features/history/data/day_orders_provider.dart';
+import 'package:reception/core/time/clock.dart';
+import 'package:reception/features/history/data/firestore_day_orders.dart';
 import 'package:reception/features/history/domain/order_history.dart';
 import 'package:reception/features/history/presentation/history_screen.dart';
 
+import 'fakes.dart';
 import 'history_test.dart' show order;
 
 void main() {
@@ -31,10 +33,14 @@ void main() {
         DateTime(2026, 1, 1, 9),
       ),
     ];
+    final reader = FakeDayOrders(orders);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          dayOrdersProvider.overrideWith((ref, day) => Stream.value(orders)),
+          dayOrdersReaderProvider.overrideWithValue(reader),
+          clockProvider.overrideWithValue(
+            FakeClock(DateTime(2026, 1, 1, 18, 30)),
+          ),
         ],
         child: const MaterialApp(home: HistoryScreen()),
       ),
@@ -42,6 +48,7 @@ void main() {
     await tester.pump();
 
     expect(find.text(AppStrings.history), findsOneWidget);
+    expect(reader.days, [DateTime(2026)], reason: "the clock's day");
     expect(
       find.text(
         AppStrings.countOf(AppStrings.orderStatus(OrderStatus.completed), 1),

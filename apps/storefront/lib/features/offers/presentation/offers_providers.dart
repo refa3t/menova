@@ -1,16 +1,36 @@
-import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/offers_repository.dart';
+import '../domain/offer_repositories.dart';
 
-final offersRepositoryProvider = Provider<OffersRepository>(
-  (ref) => OffersRepository(FirebaseFirestore.instance),
+/// Automatic offers; provided by `main` (Firestore).
+final offerRepositoryProvider = Provider<OfferRepository>(
+  (ref) => throw UnimplementedError('Provided by main()'),
+);
+
+/// Coupons by code; provided by `main` (Firestore).
+final couponRepositoryProvider = Provider<CouponRepository>(
+  (ref) => throw UnimplementedError('Provided by main()'),
 );
 
 /// The automatic offers switched on, live (P3-09).
 final activeOffersProvider = StreamProvider<List<Offer>>(
-  (ref) => ref.watch(offersRepositoryProvider).watchActive(),
+  (ref) => ref.watch(offerRepositoryProvider).watchActive(),
+);
+
+/// The live automatic offers and the guest's coupon straight from the
+/// server (never the cache), to check the discount again before sending.
+final freshOffersProvider = Provider<Future<List<Offer>> Function()>(
+  (ref) => () async {
+    final code = couponOf(ref.read(couponProvider))?.code;
+    return [
+      ...await ref.read(offerRepositoryProvider).activeFromServer(),
+      if (code != null)
+        ?await ref
+            .read(couponRepositoryProvider)
+            .coupon(code, fromServer: true),
+    ];
+  },
 );
 
 /// The coupon the guest typed (P3-09).
@@ -58,7 +78,7 @@ class CouponController extends Notifier<CouponState> {
     }
     state = const CouponChecking();
     try {
-      final c = await ref.read(offersRepositoryProvider).coupon(code);
+      final c = await ref.read(couponRepositoryProvider).coupon(code);
       state = c == null ? const CouponNotFound() : CouponFound(c);
     } on Object {
       state = const CouponFailed();

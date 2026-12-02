@@ -1,6 +1,8 @@
 import 'package:core/core.dart';
 import 'package:pricing/pricing.dart';
 
+import 'delivery_check.dart';
+
 /// What reception needs to re-price an order: current definitions, products
 /// and ingredients from Firestore and the bundled definitions.
 class PricingData {
@@ -88,3 +90,13 @@ OrderVerification verifyOrder(Order order, PricingData data) {
     issues: issues,
   );
 }
+
+/// True when staff must review the order before accepting it: its price or
+/// its delivery fee does not match (the card is outlined in red). Results
+/// still loading (null) flag nothing.
+bool needsReview(
+  OrderVerification? verification,
+  DeliveryCheck? deliveryCheck,
+) =>
+    verification?.matches == false ||
+    deliveryCheck?.result == DeliveryCheckResult.mismatch;

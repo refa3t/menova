@@ -1,23 +1,27 @@
-import 'dart:convert';
-
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pricing/pricing.dart';
 
 import '../../../core/analytics/analytics.dart';
 import '../../../core/strings/app_strings.dart';
-import '../../cart/domain/cart_line_view.dart';
+import '../../../core/time/clock.dart';
 import '../../cart/presentation/cart_providers.dart';
 import '../../delivery/domain/delivery_quote.dart';
 import '../../delivery/presentation/delivery_controller.dart';
+import '../../delivery/presentation/delivery_location.dart';
 import '../../menu/presentation/menu_providers.dart';
 import '../../offers/domain/cart_offer.dart';
 import '../../offers/presentation/offers_providers.dart';
+import '../domain/checkout_summary.dart';
 import '../domain/guest_form.dart';
-import '../domain/order_builder.dart';
+import '../domain/price_diff.dart';
 import 'checkout_controller.dart';
+import 'checkout_providers.dart';
+import 'checkout_state.dart';
+import 'widgets/coupon_field.dart';
+import 'widgets/price_changes_dialog.dart';
+import 'widgets/total_row.dart';
 
 /// Guest checkout (P1-E04). The guest's details are kept on their device.
 class CheckoutScreen extends ConsumerStatefulWidget {
@@ -28,8 +32,6 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 }
 
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
-  static const _guestKey = 'guest.v1';
-
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -46,17 +48,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     ref.read(analyticsProvider).event('begin_checkout', {
       'items': ref.read(cartProvider).lines.length,
     });
-    final raw = ref.read(sharedPreferencesProvider).getString(_guestKey);
-    if (raw == null) return;
-    try {
-      final g = GuestCustomer.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      _name.text = g.name;
-      _phone.text = g.phone;
-      _address.text = g.address ?? '';
-      _fulfillment = g.fulfillment;
-    } on Object {
-      // Ignore a corrupt saved guest.
-    }
+    final saved = ref.read(guestStorageProvider).load();
+    if (saved == null) return;
+    _name.text = saved.name;
+    _phone.text = saved.phone;
+    _address.text = saved.address ?? '';
+    _fulfillment = saved.fulfillment;
   }
 
   @override
@@ -67,19 +64,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     super.dispose();
   }
 
-  void _saveGuest() {
-    final g = GuestCustomer(
-      name: _name.text.trim(),
-      phone: GuestValidation.normalizePhone(_phone.text),
-      fulfillment: _fulfillment,
-      address: _fulfillment == Fulfillment.delivery
-          ? _address.text.trim()
-          : null,
-    );
-    ref
-        .read(sharedPreferencesProvider)
-        .setString(_guestKey, jsonEncode(g.toJson()));
-  }
+  /// The guest as kept for next time: no location, which is asked again.
+  void _saveGuest() => ref.read(guestStorageProvider).save(_customer(null));
 
   GuestCustomer _customer(DeliveryQuote? quote) => GuestCustomer(
     name: _name.text.trim(),
@@ -135,60 +121,31 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   Future<void> _showDiffs(List<PriceDiff> diffs) async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(AppStrings.pricesChanged),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(AppStrings.pricesChangedBody),
-            const SizedBox(height: 12),
-            for (final d in diffs)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  d.current == null
-                      ? '${_diffName(d)}: ${_isDelivery(d) ? AppStrings.outOfRange : AppStrings.noLongerAvailable}'
-                      : '${_diffName(d)}: '
-                            '${d.shown == null ? '—' : AppStrings.price(d.shown!)}'
-                            ' ← ${AppStrings.price(d.current!)}',
-                ),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(AppStrings.backToCart),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(AppStrings.acceptNewPrices),
-          ),
-        ],
-      ),
-    );
+    final accepted = await showPriceChangesDialog(context, diffs);
     if (!mounted) return;
     final controller = ref.read(checkoutProvider.notifier);
-    if (accepted == true) {
+    if (accepted) {
       controller.acceptCorrections();
     } else {
       controller.dismiss();
-      if (mounted) context.go('/cart');
+      context.go('/cart');
     }
   }
 
-  bool _isDelivery(PriceDiff d) =>
-      d.lineId == CheckoutController.deliveryLineId;
-
-  String _diffName(PriceDiff d) => switch (d.lineId) {
-    CheckoutController.deliveryLineId => AppStrings.deliveryFee,
-    CheckoutController.discountLineId => AppStrings.discount,
-    _ => d.productName,
-  };
+  List<Widget> _totals(CheckoutSummary summary) => [
+    TotalRow(AppStrings.itemsTotal, summary.subtotal),
+    if (summary.applied case final applied?)
+      TotalRow(
+        AppStrings.discountOf(
+          AppStrings.localized(applied.offer.name, applied.offer.names),
+        ),
+        summary.discount,
+        minus: true,
+      ),
+    if (_fulfillment == Fulfillment.delivery)
+      TotalRow(AppStrings.deliveryFee, summary.deliveryFee),
+    TotalRow(AppStrings.orderTotal, summary.total, strong: true),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -204,26 +161,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final sending = checkout is CheckoutSending;
     final cart = ref.watch(cartProvider);
     final menu = ref.watch(menuProvider).value;
-    final subtotal = menu == null
-        ? null
-        : cart.lines.fold<int>(0, (s, l) {
-            final v = CartLineView.resolve(l, menu);
-            return s + (v.price?.total ?? 0);
-          });
-    // P3-09: one offer per order, the largest discount (automatic or the
-    // guest's coupon), following the cart and the delivery fee.
     final coupon = couponOf(ref.watch(couponProvider));
-    final basis = menu == null
+    final summary = menu == null
         ? null
-        : cartBasis(cart, menu, deliveryFee: fee ?? 0, now: DateTime.now());
-    final applied = basis == null
-        ? null
-        : bestOffer([
-            ...?ref.watch(activeOffersProvider).value,
-            ?coupon,
-          ], basis);
-    _shownOffer = applied;
-    final discount = applied?.discount ?? 0;
+        : CheckoutSummary.of(
+            cart: cart,
+            menu: menu,
+            offers: [...?ref.watch(activeOffersProvider).value, ?coupon],
+            deliveryFee: fee,
+            now: ref.read(clockProvider).now(),
+          );
+    _shownOffer = summary?.applied;
     String? message(String? key) => switch (key) {
       'name' => AppStrings.errorName,
       'phone' => AppStrings.errorPhone,
@@ -287,7 +235,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     message(GuestValidation.address(v ?? '', _fulfillment)),
               ),
               const SizedBox(height: 12),
-              _DeliveryLocation(state: delivery),
+              DeliveryLocation(state: delivery),
             ],
             const SizedBox(height: 12),
             TextFormField(
@@ -298,33 +246,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               decoration: InputDecoration(labelText: AppStrings.orderNotes),
             ),
             const SizedBox(height: 8),
-            _CouponField(
-              basis: basis,
-              applied: applied,
+            CouponField(
+              basis: summary?.basis,
+              applied: summary?.applied,
               feePending: _fulfillment == Fulfillment.delivery && fee == null,
             ),
             const SizedBox(height: 8),
-            if (subtotal != null) ...[
-              _TotalRow(AppStrings.itemsTotal, subtotal),
-              if (applied != null)
-                _TotalRow(
-                  AppStrings.discountOf(
-                    AppStrings.localized(
-                      applied.offer.name,
-                      applied.offer.names,
-                    ),
-                  ),
-                  discount,
-                  minus: true,
-                ),
-              if (_fulfillment == Fulfillment.delivery)
-                _TotalRow(AppStrings.deliveryFee, fee),
-              _TotalRow(
-                AppStrings.orderTotal,
-                fee == null ? null : subtotal - discount + fee,
-                strong: true,
-              ),
-            ],
+            if (summary != null) ..._totals(summary),
             const SizedBox(height: 4),
             Text(
               AppStrings.paymentCash,
@@ -365,207 +293,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _TotalRow extends StatelessWidget {
-  const _TotalRow(
-    this.label,
-    this.amount, {
-    this.strong = false,
-    this.minus = false,
-  });
-
-  final String label;
-  final int? amount;
-  final bool strong;
-
-  /// Taken off the total (a discount).
-  final bool minus;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = strong
-        ? Theme.of(context).textTheme.titleMedium
-        : Theme.of(context).textTheme.bodyMedium;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: style)),
-          const SizedBox(width: 8),
-          Text(
-            amount == null
-                ? '—'
-                : '${minus ? '− ' : ''}${AppStrings.price(amount!)}',
-            style: style,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The guest's coupon (P3-09): a code to apply, then what it gives this
-/// cart or why it gives nothing.
-class _CouponField extends ConsumerStatefulWidget {
-  const _CouponField({
-    required this.basis,
-    required this.applied,
-    required this.feePending,
-  });
-
-  final OfferBasis? basis;
-  final AppliedOffer? applied;
-
-  /// A delivery order whose fee is not priced yet (no location).
-  final bool feePending;
-
-  @override
-  ConsumerState<_CouponField> createState() => _CouponFieldState();
-}
-
-class _CouponFieldState extends ConsumerState<_CouponField> {
-  final _code = TextEditingController();
-
-  @override
-  void dispose() {
-    _code.dispose();
-    super.dispose();
-  }
-
-  void _apply() => ref.read(couponProvider.notifier).apply(_code.text);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final state = ref.watch(couponProvider);
-    final coupon = couponOf(state);
-    final basis = widget.basis;
-    if (coupon != null) {
-      final miss = basis == null ? null : offerDiscount(coupon, basis).miss;
-      final note = miss == OfferMiss.nothingToTake && widget.feePending
-          // Free delivery waits for the fee, priced from the location.
-          ? AppStrings.deliveryNeedsLocation
-          : miss != null
-          ? AppStrings.offerMiss(miss, coupon)
-          : widget.applied?.offer.id == coupon.id
-          ? AppStrings.couponApplied(coupon.code!)
-          : AppStrings.betterOfferApplied;
-      return Row(
-        children: [
-          Icon(
-            Icons.local_offer_outlined,
-            color: miss == null ? theme.colorScheme.primary : null,
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: Text(note)),
-          TextButton(
-            onPressed: () {
-              _code.clear();
-              ref.read(couponProvider.notifier).clear();
-            },
-            child: Text(AppStrings.removeCoupon),
-          ),
-        ],
-      );
-    }
-    final checking = state is CouponChecking;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _code,
-            textDirection: TextDirection.ltr,
-            textCapitalization: TextCapitalization.characters,
-            onSubmitted: (_) => _apply(),
-            decoration: InputDecoration(
-              labelText: AppStrings.couponLabel,
-              errorText: switch (state) {
-                CouponNotFound() => AppStrings.couponNotFound,
-                CouponFailed() => AppStrings.couponOffline,
-                _ => null,
-              },
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: FilledButton.tonal(
-            onPressed: checking ? null : _apply,
-            child: Text(AppStrings.applyCoupon),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Delivery pricing from the guest's location: a button, then the road
-/// distance and fee, or why it could not be priced.
-class _DeliveryLocation extends ConsumerWidget {
-  const _DeliveryLocation({required this.state});
-
-  final DeliveryState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(deliveryProvider.notifier);
-    final theme = Theme.of(context);
-    final (String? info, bool error) = switch (state) {
-      DeliveryQuoted(:final quote) => (
-        '${AppStrings.deliveryDistance(quote.distanceMeters)} · '
-            '${AppStrings.deliveryFee}: ${AppStrings.price(quote.fee)}',
-        false,
-      ),
-      DeliveryFailed(:final error) => (
-        switch (error) {
-          DeliveryError.denied => AppStrings.locationDenied,
-          DeliveryError.unavailable => AppStrings.locationUnavailable,
-          DeliveryError.routeFailed => AppStrings.routeFailed,
-          DeliveryError.outOfRange => AppStrings.outOfRange,
-        },
-        true,
-      ),
-      _ => (null, false),
-    };
-    final locating = state is DeliveryLocating;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        OutlinedButton.icon(
-          onPressed: locating ? null : controller.locate,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-          ),
-          icon: locating
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.my_location),
-          label: Text(
-            locating
-                ? AppStrings.locating
-                : state is DeliveryQuoted
-                ? AppStrings.relocate
-                : AppStrings.useMyLocation,
-          ),
-        ),
-        if (info != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              info,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: error ? theme.colorScheme.error : null,
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

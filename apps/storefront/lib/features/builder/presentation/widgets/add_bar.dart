@@ -26,9 +26,15 @@ class AddBar extends StatelessWidget {
   final int? total;
   final VoidCallback? onAdd;
 
+  /// The button's height, in every state.
+  static const _height = Size.fromHeight(52);
+
+  /// The button once the item is in the cart.
+  static const _doneColor = Color(0xFF2E7D32);
+
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return SafeArea(
       top: false,
       child: Padding(
@@ -39,17 +45,15 @@ class AddBar extends StatelessWidget {
             AddStatus.busy => FilledButton(
               key: const ValueKey('busy'),
               onPressed: null,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
+              style: FilledButton.styleFrom(minimumSize: _height),
               child: Text(AppStrings.preparing),
             ),
             AddStatus.done => FilledButton(
               key: const ValueKey('done'),
               onPressed: null,
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                disabledBackgroundColor: const Color(0xFF2E7D32),
+                minimumSize: _height,
+                disabledBackgroundColor: _doneColor,
                 disabledForegroundColor: Colors.white,
               ),
               child: Text('${AppStrings.addedToCart} ✓'),
@@ -57,9 +61,7 @@ class AddBar extends StatelessWidget {
             AddStatus.idle => FilledButton(
               key: const ValueKey('idle'),
               onPressed: total == null ? null : onAdd,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
+              style: FilledButton.styleFrom(minimumSize: _height),
               child: total == null
                   ? Text(label)
                   : TweenAnimationBuilder<double>(

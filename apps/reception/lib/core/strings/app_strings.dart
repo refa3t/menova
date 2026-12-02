@@ -40,6 +40,9 @@ abstract final class AppStrings {
       ? id.toUpperCase()
       : id.substring(id.length - 8).toUpperCase();
 
+  /// The order reference as staff read it out: "#" and the short id.
+  static String reference(String id) => '#${shortReference(id)}';
+
   static String price(int piasters) {
     final p = piasters / 100;
     return '${p == p.roundToDouble() ? p.toStringAsFixed(0) : p.toStringAsFixed(2)} ج.م';
