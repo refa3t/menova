@@ -8,7 +8,7 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/admin_app_bar.dart';
 import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
+import '../../auth/data/auth_providers.dart';
 
 /// The admin home (P3-01): a dashboard of the sections the signed-in role
 /// may manage. The shell around it shows the user, sign out and the credit.

@@ -1,4 +1,3 @@
-import 'package:category_definitions/category_definitions.dart';
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,12 +5,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
-import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
-import '../../catalog/data/audited_writer.dart';
+import '../../auth/data/auth_providers.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../data/drafts_providers.dart';
 import '../domain/draft.dart';
+import '../domain/draft_publishing.dart';
 
 /// Pending drafts (P3-09): what each changes (live → draft), and publishing
 /// them. Each publish is checked like a save, applied on top of the live
@@ -26,94 +24,30 @@ class DraftsScreen extends ConsumerStatefulWidget {
 class _DraftsScreenState extends ConsumerState<DraftsScreen> {
   var _publishing = false;
 
-  Json? _live(Draft d) => switch (d.kind) {
-    DraftKind.product =>
-      ref
-          .read(productsProvider)
-          .value
-          ?.where((p) => p.id == d.recordId)
-          .firstOrNull
-          ?.toJson(),
-    DraftKind.ingredient =>
-      ref.read(ingredientsProvider).value?[d.recordId]?.toJson(),
-  };
-
-  /// Why [after] cannot be published, empty when it can.
-  List<String> _problems(Draft d, Json after) {
-    try {
-      switch (d.kind) {
-        case DraftKind.product:
-          final p = Product.fromJson(after);
-          final def = ref.read(definitionsProvider)[p.categoryId];
-          if (def == null) return const ['categoryId'];
-          return [
-            for (final i in validateProduct(
-              p,
-              def,
-              ingredientIds: (ref.read(ingredientsProvider).value ?? const {})
-                  .keys
-                  .toSet(),
-            ))
-              i.path,
-          ];
-        case DraftKind.ingredient:
-          return [
-            for (final i in validateIngredient(
-              Ingredient.fromJson(after),
-              ingredientAssets: {
-                for (final e
-                    in (ref.read(assetsProvider).value ?? const {}).entries)
-                  if (e.value.kind == 'ingredient') e.key,
-              },
-            ))
-              i.path,
-          ];
-      }
-    } on Object {
-      return const ['format'];
-    }
-  }
+  /// The live catalog, as loaded so far.
+  CatalogSnapshot get _catalog => CatalogSnapshot(
+    products: ref.read(productsProvider).value ?? const [],
+    ingredients: ref.read(ingredientsProvider).value ?? const {},
+    assets: ref.read(assetsProvider).value ?? const {},
+    definitions: ref.read(definitionsProvider),
+  );
 
   Future<void> _publish(List<Draft> drafts) async {
-    final who = ref.read(adminAccessProvider).value;
-    if (who is! Granted || _publishing) return;
+    final who = ref.read(grantedAdminProvider);
+    if (who == null || _publishing) return;
     setState(() => _publishing = true);
     final messenger = ScaffoldMessenger.of(context);
-    var done = 0;
-    final failed = <String>[];
-    for (final d in drafts) {
-      final live = _live(d);
-      final after = d.applyTo(live);
-      final name = '${after['name'] ?? d.recordId}';
-      if (_problems(d, after).isNotEmpty) {
-        failed.add(name);
-        continue;
-      }
-      try {
-        await ref
-            .read(auditedWriterProvider)
-            .write(
-              who: who,
-              action: d.kind == DraftKind.product
-                  ? 'saveProduct'
-                  : 'saveIngredient',
-              path: d.target,
-              before: live,
-              after: after,
-              alsoDelete: 'drafts/${d.id}',
-            );
-        done++;
-      } on Object {
-        failed.add(name);
-      }
-    }
+    final result = await ref
+        .read(draftPublisherProvider)
+        .publish(who, drafts, _catalog);
     if (mounted) setState(() => _publishing = false);
     messenger.showSnackBar(
       SnackBar(
         content: Text(
           [
-            AppStrings.published(done),
-            if (failed.isNotEmpty) AppStrings.notPublished(failed.join('، ')),
+            AppStrings.published(result.published),
+            if (result.failed.isNotEmpty)
+              AppStrings.notPublished(result.failed.join('، ')),
           ].join('\n'),
         ),
       ),
@@ -167,7 +101,7 @@ class _DraftsScreenState extends ConsumerState<DraftsScreen> {
                   for (final d in list)
                     _DraftCard(
                       draft: d,
-                      live: _live(d),
+                      live: liveRecordOf(d, _catalog),
                       publishing: _publishing,
                       onPublish: () => _publish([d]),
                     ),
@@ -241,10 +175,9 @@ class _DraftCard extends ConsumerWidget {
                   child: const Text(AppStrings.publish),
                 ),
                 OutlinedButton(
+                  // Each kind's edit page is /{collection}/{id}.
                   onPressed: () => context.push(
-                    draft.kind == DraftKind.product
-                        ? '/products/${draft.recordId}'
-                        : '/ingredients/${draft.recordId}',
+                    '/${draft.kind.collection}/${draft.recordId}',
                   ),
                   child: const Text(AppStrings.open),
                 ),

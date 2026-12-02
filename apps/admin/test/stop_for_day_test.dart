@@ -1,9 +1,10 @@
 import 'package:admin/core/strings/app_strings.dart';
 import 'package:admin/features/auth/domain/admin_access.dart';
-import 'package:admin/features/auth/presentation/auth_providers.dart';
-import 'package:admin/features/catalog/data/audited_writer.dart';
+import 'package:admin/features/auth/data/auth_providers.dart';
+import 'package:admin/features/audit/data/audit_providers.dart';
 import 'package:admin/features/catalog/data/catalog_providers.dart';
-import 'package:admin/features/catalog/domain/catalog_list.dart';
+import 'package:admin/features/catalog/domain/availability_changes.dart';
+import 'package:admin/features/catalog/domain/catalog_filters.dart';
 import 'package:admin/features/catalog/presentation/products_screen.dart';
 import 'package:admin/features/drafts/domain/draft.dart';
 import 'package:category_definitions/category_definitions.dart';
@@ -13,8 +14,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'catalog_list_test.dart' show ingredient, product;
-import 'products_screen_test.dart' show BulkRecorder;
+import 'catalog_filters_test.dart' show ingredient, product;
+import 'support/fakes.dart';
 
 // «إيقاف لنهاية اليوم»: stopped now, available again by itself at the end
 // of the business day the owner set.
@@ -153,7 +154,7 @@ void main() {
       defaults: const [],
       isAvailable: true,
     );
-    final writer = BulkRecorder();
+    final writer = RecordingAuditedWriter();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

@@ -1,43 +1,32 @@
-import 'package:cloud_firestore/cloud_firestore.dart'
-    show FirebaseFirestore, Timestamp;
-import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/data/firebase_providers.dart';
+import '../../../core/domain/clock.dart';
+import '../domain/placed_orders_reader.dart';
 import '../domain/sales_report.dart';
+import 'firestore_orders.dart';
 
 /// Report periods offered to the owner, in days.
 const reportPeriods = [7, 30, 90];
 
+final placedOrdersReaderProvider = Provider<PlacedOrdersReader>(
+  (ref) => FirestorePlacedOrdersReader(ref.watch(firestoreProvider)),
+);
+
 /// The sales report for the last [days] days (P3-08): one read of the
 /// period's orders by the server time they were placed (no live listener;
-/// the screen refreshes on demand). Only staff roles (the owner here) may
-/// read orders.
+/// the screen refreshes on demand).
 final salesReportProvider = FutureProvider.autoDispose.family<SalesReport, int>(
   (ref, days) async {
-    final period = lastDays(DateTime.now(), days);
-    final snap = await FirebaseFirestore.instance
-        .collection('orders')
-        .where(
-          'serverCreatedAt',
-          isGreaterThanOrEqualTo: Timestamp.fromDate(period.from),
-        )
-        .where('serverCreatedAt', isLessThan: Timestamp.fromDate(period.to))
-        .get();
-    final placed = <PlacedOrder>[];
-    var unreadable = 0;
-    for (final d in snap.docs) {
-      try {
-        final at = (d.data()['serverCreatedAt'] as Timestamp).toDate();
-        placed.add(PlacedOrder(Order.fromJson(d.data()), at));
-      } on Object {
-        unreadable++;
-      }
-    }
+    final period = lastDays(ref.read(clockProvider)(), days);
+    final orders = await ref
+        .read(placedOrdersReaderProvider)
+        .placedBetween(period.from, period.to);
     return SalesReport.build(
-      placed,
+      orders.placed,
       from: period.from,
       to: period.to,
-      unreadable: unreadable,
+      unreadable: orders.unreadable,
     );
   },
 );

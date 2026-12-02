@@ -1,43 +1,35 @@
-import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
-import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
-import '../data/audited_writer.dart';
+import '../../../core/widgets/form_parts.dart';
+import '../../audit/data/audit_providers.dart';
+import '../../audit/domain/audited_change.dart';
+import '../../audit/domain/audited_writer.dart';
+import '../../auth/data/auth_providers.dart';
 import '../data/catalog_providers.dart';
+import '../domain/category_content_changes.dart';
 
 /// Show/hide and order the developer's categories on the home page (P3-05).
 /// Only categories that have a definition appear; none can be created here.
 class CategoriesScreen extends ConsumerWidget {
   const CategoriesScreen({super.key});
 
+  /// Saves [changes] one by one (each audited), reporting a failure.
   Future<void> _save(
     BuildContext context,
     WidgetRef ref,
-    List<(CategoryContent, CategoryContent)> changes,
+    List<AuditedChange> changes,
   ) async {
-    final who = ref.read(adminAccessProvider).value;
-    if (who is! Granted) return;
+    final who = ref.read(grantedAdminProvider);
+    if (who == null) return;
     final writer = ref.read(auditedWriterProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      for (final (before, after) in changes) {
-        await writer.write(
-          who: who,
-          action: 'setCategoryVisibility',
-          path: 'categoryContent/${after.categoryId}',
-          before: before.toJson(),
-          after: after.toJson(),
-        );
+    await runWithFeedback(ScaffoldMessenger.of(context), () async {
+      for (final c in changes) {
+        await writer.apply(who, c);
       }
-    } on Object {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.saveFailed)),
-      );
-    }
+    });
   }
 
   @override
@@ -50,21 +42,9 @@ class CategoriesScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => const Center(child: Text(AppStrings.loadError)),
         data: (all) {
-          final list = [
-            for (final c in all)
-              if (defs.containsKey(c.categoryId)) c,
-          ];
-          CategoryContent withOrder(CategoryContent c, int order) =>
-              CategoryContent(
-                categoryId: c.categoryId,
-                isVisible: c.isVisible,
-                displayOrder: order,
-              );
-          // Moving swaps two neighbours and renumbers them 0..n.
-          void move(int i, int j) => _save(context, ref, [
-            (list[i], withOrder(list[i], j)),
-            (list[j], withOrder(list[j], i)),
-          ]);
+          final list = definedCategories(all, defs.keys.toSet());
+          void move(int i, int j) =>
+              _save(context, ref, categorySwapChanges(list, i, j));
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -101,14 +81,7 @@ class CategoriesScreen extends ConsumerWidget {
                         Switch(
                           value: c.isVisible,
                           onChanged: (v) => _save(context, ref, [
-                            (
-                              c,
-                              CategoryContent(
-                                categoryId: c.categoryId,
-                                isVisible: v,
-                                displayOrder: c.displayOrder,
-                              ),
-                            ),
+                            categoryVisibilityChange(c, v),
                           ]),
                         ),
                       ],

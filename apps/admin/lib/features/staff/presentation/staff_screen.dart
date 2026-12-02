@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
+import '../../../core/widgets/form_parts.dart';
 import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
-import '../data/staff_repository.dart';
+import '../../auth/data/auth_providers.dart';
+import '../data/staff_providers.dart';
+import '../domain/staff_repository.dart';
 import '../domain/staff_member.dart';
 
 /// The owner adds, re-roles and removes staff by email (P3-01). A record
@@ -19,16 +21,12 @@ class StaffScreen extends ConsumerWidget {
     WidgetRef ref,
     Future<void> Function(StaffRepository repo, Granted who) action,
   ) async {
-    final who = ref.read(adminAccessProvider).value;
-    if (who is! Granted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await action(ref.read(staffRepositoryProvider), who);
-    } on Object {
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppStrings.saveFailed)),
-      );
-    }
+    final who = ref.read(grantedAdminProvider);
+    if (who == null) return;
+    await runWithFeedback(
+      ScaffoldMessenger.of(context),
+      () => action(ref.read(staffRepositoryProvider), who),
+    );
   }
 
   Future<void> _add(

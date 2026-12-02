@@ -1,17 +1,17 @@
-import 'package:category_definitions/category_definitions.dart';
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
-import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
+import '../../../core/widgets/form_parts.dart';
+import '../../auth/data/auth_providers.dart';
 import '../../drafts/data/drafts_providers.dart';
 import '../../drafts/domain/draft.dart';
-import '../../drafts/presentation/draft_note.dart';
+import '../../drafts/presentation/draft_editing.dart';
 import '../data/catalog_providers.dart';
+import '../domain/ingredient_form.dart';
+import '../domain/product_form.dart';
 import 'catalog_list_widgets.dart';
 
 /// Edits one ingredient (P3-03): names, extra price (one price wherever it
@@ -42,14 +42,14 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
   String? _assetId;
   bool _available = true;
 
-  /// A stop until a time, shown as loaded. The save keeps the live one
-  /// (a draft applies on top of the live record and must not wipe or
-  /// revive it) unless the switch was used ([_untilCleared]).
+  /// A stop until a time, shown as loaded; see [keptUnavailableUntil].
   int? _until;
   bool _untilCleared = false;
   bool _saving = false;
   List<String> _issues = const [];
   String? _priceError;
+
+  String get _target => 'ingredients/${widget.ingredientId}';
 
   @override
   void dispose() {
@@ -63,14 +63,12 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
     if (_original != null) return;
     _live = live;
     _draft = draft;
-    var i = live;
-    if (draft != null) {
-      try {
-        i = Ingredient.fromJson(draft.applyTo(live.toJson()));
-      } on Object {
-        // A draft that no longer reads: edit the live ingredient.
-      }
-    }
+    final i = withDraft(
+      live,
+      draft,
+      fromJson: Ingredient.fromJson,
+      toJson: (i) => i.toJson(),
+    )!;
     _original = i;
     _nameAr.text = i.names['ar'] ?? i.name;
     _nameEn.text = i.names['en'] ?? '';
@@ -82,60 +80,39 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
   }
 
   Future<void> _save(Set<String> ingredientAssets) async {
-    final who = ref.read(adminAccessProvider).value;
+    final who = ref.read(grantedAdminProvider);
     final original = _original;
-    if (who is! Granted || original == null || _saving) return;
-    final price = AppStrings.parseEgp(_price.text);
-    final nameAr = _nameAr.text.trim(), nameEn = _nameEn.text.trim();
-    final after = Ingredient(
-      id: original.id,
-      name: nameAr,
-      names: {'ar': nameAr, if (nameEn.isNotEmpty) 'en': nameEn},
-      assetId: _assetId ?? original.assetId,
-      extraPrice: price ?? 0,
+    if (who == null || original == null || _saving) return;
+    final result = buildIngredient(
+      original: original,
+      nameAr: _nameAr.text,
+      nameEn: _nameEn.text,
+      extraPrice: _price.text,
+      assetId: _assetId,
       isAvailable: _available,
-      unavailableUntil: _untilCleared ? null : _live?.unavailableUntil,
-      sizeMultipliers: original.sizeMultipliers,
+      unavailableUntil: keptUnavailableUntil(
+        cleared: _untilCleared,
+        live: _live?.unavailableUntil,
+      ),
+      ingredientAssets: ingredientAssets,
     );
-    final found = validateIngredient(after, ingredientAssets: ingredientAssets);
-    final issues = [
-      if (price == null) '${AppStrings.extraPrice}: ${AppStrings.invalidMoney}',
-      for (final i in found) AppStrings.issue(i.path),
-    ];
     setState(() {
-      _issues = issues.toSet().toList();
-      _priceError = price == null
-          ? AppStrings.invalidMoney
-          : found.any((i) => i.path == 'extraPrice')
-          ? AppStrings.issue('extraPrice')
-          : null;
+      _issues = result.issues;
+      _priceError = result.priceError;
     });
-    if (issues.isNotEmpty) return;
+    final after = result.ingredient;
+    if (after == null) return;
     setState(() => _saving = true);
-    try {
-      await ref
-          .read(draftWriterProvider)
-          .save(
-            who: who,
-            kind: DraftKind.ingredient,
-            target: 'ingredients/${original.id}',
-            live: _live?.toJson(),
-            edited: after.toJson(),
-          );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text(AppStrings.draftSaved)));
-      context.pop();
-    } on Object {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text(AppStrings.saveFailed)));
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    await saveDraftAndClose(
+      context,
+      ref,
+      who: who,
+      kind: DraftKind.ingredient,
+      target: _target,
+      live: _live?.toJson(),
+      edited: after.toJson(),
+    );
+    if (mounted) setState(() => _saving = false);
   }
 
   @override
@@ -146,17 +123,11 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
     final assets = ref.watch(assetsProvider).value;
     final drafts = ref.watch(draftsProvider).value;
     if (ingredient == null || assets == null || drafts == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const LoadingPage();
     }
-    _load(
-      ingredient,
-      drafts
-          .where((d) => d.target == 'ingredients/${widget.ingredientId}')
-          .firstOrNull,
-    );
+    _load(ingredient, draftOf(drafts, _target));
     final pickable = {
-      for (final e in assets.entries)
-        if (e.value.kind == 'ingredient') e.key: e.value,
+      for (final id in ingredientAssetIds(assets)) id: assets[id]!,
     };
     const gap = SizedBox(height: 12);
     return Scaffold(
@@ -167,39 +138,15 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (_draft case final d?) ...[
-                DraftNote(
-                  draft: d,
-                  onDiscard: () async {
-                    await ref.read(draftWriterProvider).discard(d);
-                    if (context.mounted) context.pop();
-                  },
-                ),
-                gap,
-              ],
-              TextField(
-                controller: _nameAr,
-                decoration: const InputDecoration(labelText: AppStrings.nameAr),
-              ),
+              if (_draft case final d?) PendingDraftNote(draft: d),
+              NameFields(arabic: _nameAr, english: _nameEn),
               gap,
-              TextField(
-                controller: _nameEn,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: AppStrings.nameEn),
-              ),
-              gap,
-              TextField(
+              MoneyField(
                 controller: _price,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(
-                  labelText: AppStrings.extraPrice,
-                  helperText: AppStrings.extraPriceHint,
-                  errorText: _priceError,
-                  errorMaxLines: 2,
-                ),
+                label: AppStrings.extraPrice,
+                hint: AppStrings.extraPriceHint,
+                error: _priceError,
+                errorMaxLines: 2,
               ),
               gap,
               AvailabilitySwitchTile(
@@ -217,70 +164,74 @@ class _IngredientEditScreenState extends ConsumerState<IngredientEditScreen> {
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final e in pickable.entries)
-                    InkWell(
-                      onTap: () => setState(() => _assetId = e.key),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            width: e.key == _assetId ? 3 : 1,
-                            color: e.key == _assetId
-                                ? Theme.of(context).colorScheme.primary
-                                : Theme.of(context).dividerColor,
-                          ),
-                        ),
-                        child: Tooltip(
-                          message: e.value.name,
-                          child: Image.network(
-                            e.value.secureUrl,
-                            errorBuilder: (_, _, _) =>
-                                const Icon(Icons.broken_image_outlined),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+              AssetPicker(
+                assets: pickable,
+                selected: _assetId,
+                onSelected: (id) => setState(() => _assetId = id),
               ),
-              if (_issues.isNotEmpty) ...[
-                gap,
-                Text(
-                  AppStrings.fixErrors,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                for (final i in _issues)
-                  Text(
-                    '• $i',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-              ],
+              if (_issues.isNotEmpty) ...[gap, IssueList(_issues)],
               const SizedBox(height: 80),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton(
-            onPressed: _saving ? null : () => _save(pickable.keys.toSet()),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-            child: Text(_saving ? AppStrings.saving : AppStrings.saveDraft),
-          ),
-        ),
+      bottomNavigationBar: SaveBar(
+        saving: _saving,
+        label: AppStrings.saveDraft,
+        onSave: () => _save(pickable.keys.toSet()),
       ),
+    );
+  }
+}
+
+/// Picks one of [assets] by its image; the selected one is outlined.
+class AssetPicker extends StatelessWidget {
+  const AssetPicker({
+    super.key,
+    required this.assets,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final Map<String, Asset> assets;
+  final String? selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final e in assets.entries)
+          InkWell(
+            onTap: () => onSelected(e.key),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: 72,
+              height: 72,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  width: e.key == selected ? 3 : 1,
+                  color: e.key == selected
+                      ? theme.colorScheme.primary
+                      : theme.dividerColor,
+                ),
+              ),
+              child: Tooltip(
+                message: e.value.name,
+                child: Image.network(
+                  e.value.secureUrl,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.broken_image_outlined),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

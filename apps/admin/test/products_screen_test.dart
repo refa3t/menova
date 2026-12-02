@@ -1,9 +1,8 @@
 import 'package:admin/core/strings/app_strings.dart';
 import 'package:admin/features/auth/domain/admin_access.dart';
-import 'package:admin/features/auth/presentation/auth_providers.dart';
-import 'package:admin/features/catalog/data/audited_writer.dart';
+import 'package:admin/features/auth/data/auth_providers.dart';
+import 'package:admin/features/audit/data/audit_providers.dart';
 import 'package:admin/features/catalog/data/catalog_providers.dart';
-import 'package:admin/features/catalog/domain/catalog_list.dart';
 import 'package:admin/features/catalog/presentation/products_screen.dart';
 import 'package:category_definitions/category_definitions.dart';
 import 'package:core/core.dart';
@@ -12,33 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Records the bulk saves instead of sending them.
-class BulkRecorder implements AuditedWriter {
-  final saved = <AuditedChange>[];
-
-  @override
-  Future<void> write({
-    required Granted who,
-    required String action,
-    required String path,
-    required Json after,
-    Json? before,
-    String? alsoDelete,
-  }) async => saved.add(
-    AuditedChange(action: action, path: path, after: after, before: before),
-  );
-
-  @override
-  Future<List<String>> writeAll({
-    required Granted who,
-    required List<AuditedChange> changes,
-    void Function(int done, int total)? onProgress,
-  }) async {
-    saved.addAll(changes);
-    onProgress?.call(changes.length, changes.length);
-    return const [];
-  }
-}
+import 'support/fakes.dart';
 
 void main() {
   final category = loadBundledDefinitions().definitions.values.first.id;
@@ -59,7 +32,7 @@ void main() {
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final writer = BulkRecorder();
+    final writer = RecordingAuditedWriter();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

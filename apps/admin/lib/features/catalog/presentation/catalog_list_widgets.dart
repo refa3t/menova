@@ -1,13 +1,137 @@
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
-import '../../auth/domain/admin_access.dart';
-import '../../auth/presentation/auth_providers.dart';
-import '../data/audited_writer.dart';
-import '../data/catalog_providers.dart';
-import '../domain/catalog_list.dart';
+import '../domain/availability_changes.dart';
+import '../domain/catalog_filters.dart';
+
+/// The category chips («all» and one per definition) and the search field
+/// of a catalog list.
+class CatalogFilterBar extends StatelessWidget {
+  const CatalogFilterBar({
+    super.key,
+    required this.definitions,
+    required this.category,
+    required this.onCategory,
+    required this.onQuery,
+    this.searchWidth = 240,
+  });
+
+  final Iterable<CategoryDefinition> definitions;
+
+  /// The chosen category id, null for all.
+  final String? category;
+  final ValueChanged<String?> onCategory;
+
+  /// Gets the trimmed query.
+  final ValueChanged<String> onQuery;
+  final double searchWidth;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      ChoiceChip(
+        label: const Text(AppStrings.allCategories),
+        selected: category == null,
+        onSelected: (_) => onCategory(null),
+      ),
+      for (final d in definitions)
+        ChoiceChip(
+          label: Text(d.names['ar'] ?? d.name),
+          selected: category == d.id,
+          onSelected: (_) => onCategory(d.id),
+        ),
+      SizedBox(
+        width: searchWidth,
+        child: TextField(
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: AppStrings.searchProducts,
+          ),
+          onChanged: (q) => onQuery(q.trim()),
+        ),
+      ),
+    ],
+  );
+}
+
+/// One row of a catalog list: a selection box, its image, title and
+/// subtitle, opening it on tap, and its availability controls.
+class CatalogRecordTile<T> extends StatelessWidget {
+  const CatalogRecordTile({
+    super.key,
+    required this.records,
+    required this.record,
+    required this.now,
+    required this.asset,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.busy,
+    required this.onSelect,
+    required this.onOpen,
+    required this.onSet,
+    required this.onStopForDay,
+  });
+
+  final ListedRecords<T> records;
+  final T record;
+
+  /// The time the list decides availability for.
+  final DateTime now;
+  final Asset? asset;
+  final String title;
+  final String subtitle;
+  final bool selected;
+
+  /// While a bulk save runs: the row's controls are locked.
+  final bool busy;
+  final ValueChanged<bool> onSelect;
+  final VoidCallback onOpen;
+  final ValueChanged<bool> onSet;
+  final VoidCallback onStopForDay;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      minTileHeight: 64,
+      contentPadding: const EdgeInsetsDirectional.only(start: 4, end: 12),
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Checkbox(
+            value: selected,
+            onChanged: busy ? null : (v) => onSelect(v ?? false),
+          ),
+          CatalogThumb(asset: asset),
+        ],
+      ),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      onTap: onOpen,
+      trailing: AvailabilityControls(
+        availableNow: records.isAvailableAt(record, now),
+        stoppedUntil: records.stoppedUntil(record, now),
+        onSet: busy ? null : onSet,
+        onStopForDay: busy ? null : onStopForDay,
+      ),
+    ),
+  );
+}
+
+/// «No matches», shown when the filters leave nothing.
+class NoMatches extends StatelessWidget {
+  const NoMatches({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.all(24),
+    child: Center(child: Text(AppStrings.noMatches)),
+  );
+}
 
 /// A small square image of a record: the asset's original secure_url sized
 /// by the widget (no Cloudinary transformations, CLAUDE.md 3.1), or a
@@ -249,114 +373,4 @@ class AvailabilitySwitchTile extends StatelessWidget {
       onChanged: onChanged,
     );
   }
-}
-
-/// When a record stopped now «لنهاية اليوم» comes back (epoch
-/// milliseconds): the next end of the business day the owner set in
-/// `settings/store` (the interim default if unset or unreadable), in the
-/// device's local time.
-Future<int> stopForDayUntil(WidgetRef ref) async {
-  var hour = defaultDayEndHour;
-  // Listened while read: a provider nobody listens to is paused.
-  final sub = ref.listenManual(storeSettingsProvider, (_, _) {});
-  try {
-    hour = (await ref.read(storeSettingsProvider.future))?.dayEndHour ?? hour;
-  } on Object {
-    // Keep the default: stopping must still work.
-  } finally {
-    sub.close();
-  }
-  return dayEndUntil(DateTime.now(), hour);
-}
-
-/// Saves one row's availability [change] (audited), reporting a failure.
-/// Nothing happens when [change] is null (already in that state).
-Future<void> saveAvailabilityChange({
-  required BuildContext context,
-  required WidgetRef ref,
-  required AuditedChange? change,
-  String? doneMessage,
-}) async {
-  final who = ref.read(adminAccessProvider).value;
-  if (who is! Granted || change == null) return;
-  final messenger = ScaffoldMessenger.of(context);
-  try {
-    await ref
-        .read(auditedWriterProvider)
-        .write(
-          who: who,
-          action: change.action,
-          path: change.path,
-          before: change.before,
-          after: change.after,
-        );
-    if (doneMessage != null) {
-      messenger.showSnackBar(SnackBar(content: Text(doneMessage)));
-    }
-  } on Object {
-    messenger.showSnackBar(
-      const SnackBar(content: Text(AppStrings.saveFailed)),
-    );
-  }
-}
-
-/// Asks to confirm, then saves [changes] (each audited in its batch) and
-/// reports the result. [onProgress] follows the save; returns true when
-/// every change was saved. [confirmText] replaces the stop/start question.
-Future<bool> runBulkAvailability({
-  required BuildContext context,
-  required WidgetRef ref,
-  required bool value,
-  required List<AuditedChange> changes,
-  required void Function(int done, int total) onProgress,
-  String? confirmText,
-}) async {
-  final messenger = ScaffoldMessenger.of(context);
-  if (changes.isEmpty) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text(AppStrings.bulkNothing)),
-    );
-    return true;
-  }
-  final who = ref.read(adminAccessProvider).value;
-  if (who is! Granted) return false;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (c) => AlertDialog(
-      content: Text(
-        confirmText ??
-            (value
-                ? AppStrings.confirmStart(changes.length)
-                : AppStrings.confirmStop(changes.length)),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(c, false),
-          child: const Text(AppStrings.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(c, true),
-          child: const Text(AppStrings.confirm),
-        ),
-      ],
-    ),
-  );
-  if (ok != true) return false;
-  onProgress(0, changes.length);
-  final failed = await ref
-      .read(auditedWriterProvider)
-      .writeAll(who: who, changes: changes, onProgress: onProgress);
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(
-        failed.isEmpty
-            ? AppStrings.bulkDone(changes.length)
-            : AppStrings.bulkPartial(
-                changes.length - failed.length,
-                failed.length,
-              ),
-      ),
-    ),
-  );
-  return failed.isEmpty;
 }

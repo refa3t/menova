@@ -95,6 +95,9 @@ class SalesReport {
 
   final DateTime from;
   final DateTime to;
+
+  /// The last day the report covers ([to] is exclusive).
+  DateTime get lastDay => DateTime(to.year, to.month, to.day - 1);
   final SalesTotals totals;
 
   /// Orders of the period left out: cancelled or refunded.
