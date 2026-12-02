@@ -118,10 +118,7 @@ class Folded extends StatelessWidget {
           child: layers,
         );
         if (lite) {
-          final shown = switch (product) {
-            final Cooked c => c.child,
-            final p => p,
-          };
+          final shown = _uncooked(product);
           return Still(
             bleed: size.width * 0.06,
             share: shown,

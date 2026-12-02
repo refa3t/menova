@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'support.dart';
 
 part 'drawing/boxed.dart';
+part 'drawing/cone_geometry.dart';
 part 'drawing/cooked.dart';
 part 'drawing/covered.dart';
 part 'drawing/effects.dart';
@@ -19,6 +20,7 @@ part 'drawing/rolled_log.dart';
 part 'drawing/shaped_product.dart';
 part 'drawing/still.dart';
 part 'drawing/wrap_opening.dart';
+part 'drawing/wrap_painters.dart';
 part 'drawing/wrap_view.dart';
 
 /// One frame of a running step.

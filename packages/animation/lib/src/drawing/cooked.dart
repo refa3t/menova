@@ -115,3 +115,8 @@ ColorFilter cookedFilter(double a, double saturation) {
     0, 0, 0, 1, 0, //
   ]);
 }
+
+/// [product] without the [Cooked] around it, if any: what an image of it is
+/// shared by, and what a shadow is drawn from ([Cooked] only recolours, its
+/// alpha is the product's).
+Widget _uncooked(Widget product) => product is Cooked ? product.child : product;
