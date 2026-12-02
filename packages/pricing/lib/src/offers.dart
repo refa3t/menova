@@ -22,7 +22,7 @@ class OfferBasis {
           (by[i.selection.categoryId] ?? 0) + i.price.total;
     }
     return OfferBasis(
-      itemsByCategory: by,
+      itemsByCategory: Map.unmodifiable(by),
       deliveryFee: deliveryFee,
       atMs: atMs,
     );
@@ -68,15 +68,8 @@ OfferResult offerDiscount(
   OfferBasis order, {
   PricingRules rules = PricingRules.current,
 }) {
-  if (!offer.isActive) return const OfferResult.miss(OfferMiss.inactive);
-  if (offer.startsAtMs case final s? when order.atMs < s) {
-    return const OfferResult.miss(OfferMiss.notStarted);
-  }
-  if (offer.endsAtMs case final e? when order.atMs >= e) {
-    return const OfferResult.miss(OfferMiss.ended);
-  }
-  if (offer.maxUses case final m? when offer.uses >= m) {
-    return const OfferResult.miss(OfferMiss.usedUp);
+  if (_unavailable(offer, order.atMs) case final miss?) {
+    return OfferResult.miss(miss);
   }
   final items = order.itemsTotal;
   if (items < offer.minSubtotal) {
@@ -101,6 +94,15 @@ OfferResult offerDiscount(
   return discount > 0
       ? OfferResult.discount(discount)
       : const OfferResult.miss(OfferMiss.nothingToTake);
+}
+
+/// Why [offer] cannot be used at [atMs] at all; null when it can.
+OfferMiss? _unavailable(Offer offer, int atMs) {
+  if (!offer.isActive) return OfferMiss.inactive;
+  if (offer.startsAtMs case final s? when atMs < s) return OfferMiss.notStarted;
+  if (offer.endsAtMs case final e? when atMs >= e) return OfferMiss.ended;
+  if (offer.maxUses case final m? when offer.uses >= m) return OfferMiss.usedUp;
+  return null;
 }
 
 /// [amount] × [percent] / 100, rounded once (half up) to [step].

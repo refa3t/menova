@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
 
 /// Griddle (P2-05): the cooking surface fades in under the product, which
 /// settles onto it, cooks golden (Cooked) and steams, with a light sizzle.
@@ -11,8 +12,6 @@ import '../anim_step.dart';
 /// a few steps drawn once each (see [_cookedStill]).
 class GriddleStep implements AnimStep {
   const GriddleStep();
-
-  static const _scrimColor = Color(0xFF0B0705);
 
   @override
   Widget build(BuildContext context, AnimFrame frame, AnimStepInput input) {
@@ -36,7 +35,7 @@ class GriddleStep implements AnimStep {
     return Stack(
       children: [
         Positioned.fill(
-          child: ColoredBox(color: _scrimColor.withValues(alpha: scrim)),
+          child: ColoredBox(color: scrimColor.withValues(alpha: scrim)),
         ),
         ?surfaceUnder(input, opacity: surfaceIn),
         Positioned.fromRect(
@@ -56,12 +55,10 @@ class GriddleStep implements AnimStep {
           Positioned.fromRect(
             rect: rect.translate(0, -rect.height * 0.08 * steam),
             child: IgnorePointer(
-              child: Image.network(
+              child: stepImage(
                 steamUrl,
                 fit: BoxFit.contain,
-                opacity: AlwaysStoppedAnimation(steam),
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                opacity: steam,
               ),
             ),
           ),

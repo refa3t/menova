@@ -76,7 +76,7 @@ class Offer {
   factory Offer.fromJson(Json j) => Offer(
     id: req(j, 'id'),
     name: req(j, 'name'),
-    names: mapOf(j, 'names', (v) => v as String),
+    names: namesOf(j),
     kind: OfferKind.values.byName(req(j, 'kind')),
     value: opt(j, 'value') ?? 0,
     categoryId: opt(j, 'categoryId'),

@@ -10,13 +10,47 @@ void main() {
     [0.72, 0.2, 0.58, 0.78],
   ];
   const rect = Rect.fromLTWH(50, 100, 200, 200);
+  const crepe = ColoredBox(color: Color(0xFFFFCC88));
+  const crepeBack = ColoredBox(color: Color(0xFFC08040));
   AnimStepInput input([Map<String, Object?> params = const {}]) =>
       AnimStepInput(
-        product: const ColoredBox(color: Color(0xFFFFCC88)),
+        product: crepe,
         productRect: rect,
         cartTarget: const Offset(300, 20),
         params: params,
       );
+
+  /// [key]'s step drawing [frame] of [input].
+  Widget stepAt(String key, AnimFrame frame, AnimStepInput input) =>
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Builder(
+          builder: (context) => animSteps[key]!.build(context, frame, input),
+        ),
+      );
+
+  /// A finished wrap of the crepe grown by [zoom], with [contents] apart.
+  Widget wrapAt(
+    double zoom,
+    Map<String, Object?> opening, {
+    Widget? contents,
+  }) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
+      child: SizedBox.square(
+        dimension: 300,
+        child: Folded(
+          lines: FoldLine.listFrom(cone),
+          count: 2,
+          product: crepe,
+          back: crepeBack,
+          opening: WrapOpening.from(opening),
+          zoom: zoom,
+          contents: contents,
+        ),
+      ),
+    ),
+  );
 
   for (final (key, params) in [
     ('Griddle', <String, Object?>{}),
@@ -27,21 +61,15 @@ void main() {
     ('FlyToCart', <String, Object?>{'folds': 2, 'lines': cone}),
   ]) {
     testWidgets('$key $params draws from start to end', (tester) async {
-      final step = animSteps[key]!;
       for (final t in [0.0, 0.25, 0.5, 0.75, 1.0]) {
         await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Builder(
-              builder: (context) => step.build(
-                context,
-                AnimFrame(
-                  t: t,
-                  elapsed: Duration(milliseconds: (t * 800).round()),
-                ),
-                input(params),
-              ),
+          stepAt(
+            key,
+            AnimFrame(
+              t: t,
+              elapsed: Duration(milliseconds: (t * 800).round()),
             ),
+            input(params),
           ),
         );
         expect(tester.takeException(), isNull, reason: '$key at $t');
@@ -113,49 +141,25 @@ void main() {
       ),
     );
     for (final zoom in [0.0, 1.0]) {
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: SizedBox.square(
-              dimension: 300,
-              child: Folded(
-                lines: FoldLine.listFrom(cone),
-                count: 2,
-                product: const ColoredBox(color: Color(0xFFFFCC88)),
-                back: const ColoredBox(color: Color(0xFFC08040)),
-                opening: WrapOpening.from(wrap),
-                zoom: zoom,
-                contents: pieces,
-              ),
-            ),
-          ),
-        ),
-      );
+      await tester.pumpWidget(wrapAt(zoom, wrap, contents: pieces));
       expect(tester.takeException(), isNull, reason: 'zoom $zoom');
       // A back layer, the shadows and the front layer.
       expect(find.byWidget(pieces), findsNWidgets(3));
     }
     // Steps pass the pieces on.
-    final step = animSteps['Swap']!;
     await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Builder(
-          builder: (context) => step.build(
-            context,
-            const AnimFrame(t: 1, elapsed: Duration.zero),
-            const AnimStepInput(
-              product: ColoredBox(color: Color(0xFFFFCC88)),
-              contents: pieces,
-              productRect: rect,
-              params: {'folds': 2, 'lines': cone, 'opening': wrap},
-              // The finished wrap needs the outside (role `back`).
-              images: {
-                'back': ['back.webp'],
-              },
-            ),
-          ),
+      stepAt(
+        'Swap',
+        const AnimFrame(t: 1, elapsed: Duration.zero),
+        const AnimStepInput(
+          product: crepe,
+          contents: pieces,
+          productRect: rect,
+          params: {'folds': 2, 'lines': cone, 'opening': wrap},
+          // The finished wrap needs the outside (role `back`).
+          images: {
+            'back': ['back.webp'],
+          },
         ),
       ),
     );
@@ -165,24 +169,7 @@ void main() {
 
   testWidgets('a finished wrap draws in its paper as it grows', (tester) async {
     for (final zoom in [0.0, 0.5, 1.0]) {
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: SizedBox.square(
-              dimension: 300,
-              child: Folded(
-                lines: FoldLine.listFrom(cone),
-                count: 2,
-                product: const ColoredBox(color: Color(0xFFFFCC88)),
-                back: const ColoredBox(color: Color(0xFFC08040)),
-                opening: WrapOpening.from(wrap),
-                zoom: zoom,
-              ),
-            ),
-          ),
-        ),
-      );
+      await tester.pumpWidget(wrapAt(zoom, wrap));
       expect(tester.takeException(), isNull, reason: 'zoom $zoom');
     }
   });

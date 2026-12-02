@@ -1,10 +1,13 @@
 import 'dart:math';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../anim_step.dart';
+import '../support.dart';
+import 'fold_filling.dart';
+
+export 'fold_filling.dart' show FoldedFilling;
 
 /// Fold (P2-06): folds the product along one of its fold `lines` (param, in
 /// fractions of the product box), the line given by `stage` (1-based); the
@@ -15,186 +18,16 @@ import '../anim_step.dart';
 class FoldStep implements AnimStep {
   const FoldStep();
 
-  static const _scrimColor = Color(0xFF0B0705);
-
   /// Where Swap starts (its first frame), which the last fold ends on.
   static const _swapFromScale = 0.9;
   static const _swapDarkness = 0.35;
 
-  /// The last fold, in its own time (not eased): the filling heaps up into
-  /// the wrap's opening from [_heapFrom] and is the finished heap at
-  /// [_heapTo], while the folding side lands; the finished wrap then takes
-  /// over ([_settleFrom]..[_settleTo]) and grows into its frame, the flat
-  /// crepe and the griddle fading away under it.
-  static const _heapFrom = 0.4;
-  static const _heapTo = 0.68;
+  /// The last fold, in its own time (not eased): once the filling has
+  /// heaped up into the wrap's opening (see [foldFilling]), the finished
+  /// wrap takes over ([_settleFrom]..[_settleTo]) and grows into its frame,
+  /// the flat crepe and the griddle fading away under it.
   static const _settleFrom = 0.66;
   static const _settleTo = 0.74;
-
-  /// How tight the pieces a side pushes along bunch up ahead of its edge
-  /// (fraction of the width they were spread over).
-  static const _bunch = 0.75;
-
-  /// The product's pieces ([pieces], the product's box) under the folding
-  /// sides, which are drawn over them: the pieces on a side go with it
-  /// (drawn with the product) and end inside, under it; as a side comes
-  /// down past upright it covers a band beside its crease, and the pieces
-  /// there are pushed ahead of its edge into the middle, bunched up and
-  /// rising a little, so the uncovered middle gathers into a pile. Over the
-  /// last fold all of it rises into the finished wrap's heap
-  /// ([WrapOpening.filling]), coming out from under the sides, its back
-  /// layer showing as it goes.
-  static Widget? _filling(
-    Widget pieces,
-    List<FoldLine> lines,
-    int stage,
-    double t,
-    double time,
-    WrapOpening? opening,
-    Size size, {
-    Widget Function(double opacity)? fade,
-    Widget Function(double opacity)? fadeShaded,
-  }) {
-    if (size.isEmpty) return null;
-    final region = opening?.contents;
-    final heaped =
-        stage == lines.length &&
-        opening != null &&
-        !region!.isEmpty &&
-        !opening.ellipse.isEmpty;
-    final h = heaped
-        ? interval(time, _heapFrom, _heapTo, Curves.easeInOut)
-        : 0.0;
-    final active = lines.take(stage).toList();
-    // The pieces on a side that is folding or folded go with it.
-    Widget layer = ClipPath(clipper: _RestClip(active), child: pieces);
-    final radius = size.shortestSide / 2;
-    for (var i = 0; i < active.length; i++) {
-      final line = active[i];
-      final angle = i < stage - 1 ? pi : pi * t;
-      if (angle <= pi / 2) continue;
-      final pa = Offset(line.a.dx * size.width, line.a.dy * size.height);
-      final d = Offset(line.b.dx * size.width, line.b.dy * size.height) - pa;
-      if (d.distance < 1e-9) continue;
-      final n = Offset(d.dy, -d.dx) / d.distance; // towards the folding side
-      final c0 = size.center(Offset.zero) - pa;
-      // How far the side reaches from its crease (the product is round).
-      final width = radius + c0.dx * n.dx + c0.dy * n.dy;
-      if (width <= 0) continue;
-      // The band the side covers now (seen from above), a little short of
-      // its edge; given back as the heap takes the pieces.
-      final band = width * 0.9 * -cos(angle) * (1 - h);
-      if (band <= 0.5) continue;
-      // A piece at depth x (0..band) under the side slides out ahead of
-      // the edge, to band + bunch * x: over the pieces there, packed.
-      final push = Matrix4.translationValues(
-        0,
-        -size.height * 0.02 * band / width,
-        0,
-      )..multiply(_alongNormal(pa, n, _bunch, -band));
-      layer = Stack(
-        fit: StackFit.expand,
-        children: [
-          ClipPath(clipper: _BandClip(line, band, outside: true), child: layer),
-          Transform(
-            transform: push,
-            child: ClipPath(clipper: _BandClip(line, band), child: layer),
-          ),
-        ],
-      );
-    }
-    if (h <= 0) return layer;
-    final o = opening!;
-    final heap = o.filling(size);
-    final lifted = Matrix4.identity();
-    final m = heap.storage, l = lifted.storage;
-    for (var k = 0; k < 16; k++) {
-      l[k] = l[k] + (m[k] - l[k]) * h;
-    }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // The heap's second layer, behind and higher in its shade.
-        if (fadeShaded != null)
-          Transform(
-            transform: o.filling(
-              size,
-              grow: 0.92,
-              lift: o.ellipse.height * size.height * 0.14,
-              flip: true,
-            ),
-            child: fadeShaded(interval(h, 0.4, 1)),
-          )
-        else
-          Opacity(
-            opacity: interval(h, 0.4, 1),
-            child: Transform(
-              transform: o.filling(
-                size,
-                grow: 0.92,
-                lift: o.ellipse.height * size.height * 0.14,
-                flip: true,
-              ),
-              child: ColorFiltered(
-                colorFilter: const ColorFilter.mode(
-                  Color(0x47000000),
-                  BlendMode.srcATop,
-                ),
-                child: pieces,
-              ),
-            ),
-          ),
-        Transform(
-          transform: lifted,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              layer,
-              // What went inside the sides comes up into the heap too.
-              if (fade != null)
-                ClipPath(
-                  clipper: _RestClip(active, invert: true),
-                  child: fade(h),
-                )
-              else
-                Opacity(
-                  opacity: h,
-                  child: ClipPath(
-                    clipper: _RestClip(active, invert: true),
-                    child: pieces,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Moves every point's distance from the line through [pa] along the unit
-  /// normal [n] from x to `alpha * x + beta`, keeping it along the line.
-  static Matrix4 _alongNormal(Offset pa, Offset n, double alpha, double beta) {
-    final g = alpha - 1;
-    final shift = beta - g * (n.dx * pa.dx + n.dy * pa.dy);
-    return Matrix4(
-      1 + g * n.dx * n.dx,
-      g * n.dx * n.dy,
-      0,
-      0,
-      g * n.dx * n.dy,
-      1 + g * n.dy * n.dy,
-      0,
-      0,
-      0,
-      0,
-      1,
-      0,
-      n.dx * shift,
-      n.dy * shift,
-      0,
-      1,
-    );
-  }
 
   @override
   Widget build(BuildContext context, AnimFrame frame, AnimStepInput input) {
@@ -279,89 +112,22 @@ class FoldStep implements AnimStep {
     // Lifted off, it ends as Swap begins: its paper on, a little smaller
     // (Swap pops it from there) and the background as dark.
     // The paper fades in over the wrap as it was (two still images).
-    final paper = served?.sleeve != null;
     final swapFrom = input.reduceMotion ? 1.0 : _swapFromScale;
     final servedScale = 1 + (swapFrom - 1) * lifted;
 
-    // Bend: lit along the crease, darker towards the free edge, so the
-    // moving part reads as curved, not as a flat card.
-    Alignment at(Offset f) => Alignment(f.dx * 2 - 1, f.dy * 2 - 1);
-    final mid = (line.a + line.b) / 2;
-    final dir = line.b - line.a;
-    final u = dir / dir.distance;
-    final towardFree = Offset(u.dy, -u.dx) * 0.45; // folding side
-    // With it, darker as it turns away from the light: both in one layer
-    // (each tint over the darkening; srcATop shades only its own pixels).
-    LinearGradient bend(double lift) {
-      final shade = Colors.black.withValues(alpha: 0.2 * lift);
-      return LinearGradient(
-        begin: at(mid),
-        end: at(mid + towardFree),
-        colors: [
-          for (final c in [
-            const Color(0x40FFF6E6),
-            const Color(0x00000000),
-            Colors.black.withValues(alpha: 0.2 + 0.25 * lift),
-          ])
-            Color.alphaBlend(c, shade),
-        ],
-        stops: const [0, 0.35, 1],
-      );
-    }
-
-    // On a phone: [child] with [tint] (srcATop, as at full strength) drawn
-    // once into an image and faded in over it by [amount]; a srcATop tint
-    // scales with its alpha, so the fade gives (nearly) the tint at
-    // [amount].
-    Widget tintedOver(
-      Widget child,
-      double amount,
-      Shader Function(Rect) tint,
-      List<Object?> inputs,
-    ) => Stack(
-      fit: StackFit.expand,
-      children: [
-        child,
-        if (amount > 0)
-          Still(
-            share: input.product,
-            opacity: amount,
-            inputs: inputs,
-            child: Kept(
-              inputs: [...inputs, input.product],
-              child: ShaderMask(
-                blendMode: BlendMode.srcATop,
-                shaderCallback: tint,
-                child: child,
-              ),
-            ),
-          ),
-      ],
-    );
-
     final bent = lite
-        ? tintedOver(face, lift, (b) => bend(1).createShader(b), [
-            'bent',
-            stage,
-            ...lines,
-            identical(face, back),
-          ])
+        ? _tintedOver(
+            input,
+            face,
+            lift,
+            (b) => _bend(line, 1).createShader(b),
+            ['bent', stage, ...lines, identical(face, back)],
+          )
         : ShaderMask(
             blendMode: BlendMode.srcATop,
-            shaderCallback: (b) => bend(lift).createShader(b),
+            shaderCallback: (b) => _bend(line, lift).createShader(b),
             child: face,
           );
-
-    LinearGradient rounding(double progress) => LinearGradient(
-      colors: [
-        Colors.black.withValues(alpha: 0.6 * progress),
-        Colors.black.withValues(alpha: 0.13 * progress),
-        Colors.white.withValues(alpha: 0.2 * progress),
-        Colors.black.withValues(alpha: 0.13 * progress),
-        Colors.black.withValues(alpha: 0.63 * progress),
-      ],
-      stops: const [0.2, 0.36, 0.5, 0.64, 0.8],
-    );
 
     // Rounding across the wrap, growing with the folds (none on a sheet
     // kept flat: no layer for it). [part] and [size] tell apart, on a
@@ -369,57 +135,24 @@ class FoldStep implements AnimStep {
     Widget rounded(Widget child, String part, Size size) => progress <= 0
         ? child
         : lite
-        ? tintedOver(
+        ? _tintedOver(
+            input,
             child,
             progress / volume,
-            (b) => rounding(volume).createShader(b),
+            (b) => _rounding(volume).createShader(b),
             ['round', part, size, stage, volume, ...lines, back != null],
           )
         : ShaderMask(
             blendMode: BlendMode.srcATop,
-            shaderCallback: (b) => rounding(progress).createShader(b),
+            shaderCallback: (b) => _rounding(progress).createShader(b),
             child: child,
           );
-
-    // A soft dark copy of [child], for shadows: blurred once (an image),
-    // its strength animated (on a phone, a spread without a blur, and its
-    // strength on the image, without a layer).
-    Widget shadowOf(
-      Widget child,
-      double opacity,
-      double blur,
-      List<Object?> inputs,
-    ) {
-      final dark = ColorFiltered(
-        colorFilter: const ColorFilter.mode(Color(0xFF000000), BlendMode.srcIn),
-        child: child,
-      );
-      final image = Still(
-        bleed: blur * 3,
-        share: input.product,
-        opacity: lite ? opacity : 1,
-        inputs: ['shadow', blur, ...inputs],
-        // Kept, so not laid out and captured again every frame.
-        child: Kept(
-          inputs: ['shadow', blur, ...inputs, input.product, back != null],
-          child: lite
-              ? spreadShadow(blur, dark)
-              : ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                  child: dark,
-                ),
-        ),
-      );
-      return lite
-          ? image
-          : Opacity(opacity: opacity.clamp(0.0, 1.0), child: image);
-    }
 
     return Stack(
       children: [
         Positioned.fill(
           child: ColoredBox(
-            color: _scrimColor.withValues(
+            color: scrimColor.withValues(
               alpha: scrim + (_swapDarkness - scrim) * lifted,
             ),
           ),
@@ -440,12 +173,12 @@ class FoldStep implements AnimStep {
                 lite: lite,
               );
               final movingShape = ClipPath(
-                clipper: _MovingClip(line, done),
+                clipper: MovingClip(line, done),
                 child: face,
               );
               final filling = pieces == null
                   ? null
-                  : _filling(
+                  : foldFilling(
                       pieces,
                       lines,
                       stage,
@@ -462,10 +195,14 @@ class FoldStep implements AnimStep {
                   // The wrap lifts off the surface as it takes shape.
                   Transform.translate(
                     offset: Offset(0, size.height * 0.025 * progress),
-                    child: shadowOf(resting, 0.4 * progress, 6, [
-                      stage,
-                      ...lines,
-                    ]),
+                    child: _shadowOf(
+                      input,
+                      back != null,
+                      resting,
+                      0.4 * progress,
+                      6,
+                      [stage, ...lines],
+                    ),
                   ),
                   if (pieces == null)
                     rounded(resting, 'resting', size)
@@ -474,14 +211,14 @@ class FoldStep implements AnimStep {
                     // folded over it.
                     rounded(
                       ClipPath(
-                        clipper: _RestClip([...done, line]),
+                        clipper: RestClip([...done, line]),
                         child: baked,
                       ),
                       'rest',
                       size,
                     ),
                     if (filling != null)
-                      ClipPath(clipper: _RestClip(active), child: filling),
+                      ClipPath(clipper: RestClip(active), child: filling),
                     if (done.isNotEmpty)
                       rounded(
                         Stack(
@@ -491,7 +228,7 @@ class FoldStep implements AnimStep {
                               Transform(
                                 transform: done[i].reflection(size),
                                 child: ClipPath(
-                                  clipper: _MovingClip(
+                                  clipper: MovingClip(
                                     done[i],
                                     done.take(i).toList(),
                                   ),
@@ -511,18 +248,21 @@ class FoldStep implements AnimStep {
                       offset: Offset(size.width, size.height) * 0.02 * lift,
                       child: Transform(
                         transform: line.turn(size, angle, 0),
-                        child: shadowOf(movingShape, 0.35 * lift, 5, [
-                          stage,
-                          ...lines,
-                          identical(face, back),
-                        ]),
+                        child: _shadowOf(
+                          input,
+                          back != null,
+                          movingShape,
+                          0.35 * lift,
+                          5,
+                          [stage, ...lines, identical(face, back)],
+                        ),
                       ),
                     ),
                   // The part folding now, turning about the line.
                   Transform(
                     transform: line.turn(size, angle, perspective),
                     child: ClipPath(
-                      clipper: _MovingClip(line, done),
+                      clipper: MovingClip(line, done),
                       child: bent,
                     ),
                   ),
@@ -532,7 +272,7 @@ class FoldStep implements AnimStep {
                       opening != null &&
                       stage == lines.length)
                     ClipPath(
-                      clipper: _RestClip(
+                      clipper: RestClip(
                         active,
                         above: opening.ellipse.center.dy * size.height,
                       ),
@@ -547,64 +287,19 @@ class FoldStep implements AnimStep {
                     zoom > 0 ? Opacity(opacity: 1 - zoom, child: flat) : flat,
                   // The last fold closes the wrap: it settles into its
                   // finished look (outside all round, contents inside).
-                  if (settle > 0 && lite)
-                    // On a phone, each wrap's image takes its opacity: no
-                    // layers.
-                    Transform.scale(
+                  if (settle > 0)
+                    _finishedWrap(
+                      lines: lines,
+                      baked: baked,
+                      back: back,
+                      opening: opening,
+                      served: served,
+                      pieces: pieces,
+                      settle: settle,
+                      lifted: lifted,
+                      zoom: zoom,
                       scale: servedScale,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          for (final (o, shown) in [
-                            (opening, !paper || lifted < 1 ? 1.0 : 0.0),
-                            (served, paper ? lifted : 0.0),
-                          ])
-                            if (shown > 0)
-                              Folded(
-                                key: ValueKey(identical(o, served)),
-                                lines: lines,
-                                count: lines.length,
-                                product: baked,
-                                back: back,
-                                opening: o,
-                                zoom: zoom,
-                                contents: pieces,
-                                lite: true,
-                                opacity: settle * shown,
-                              ),
-                        ],
-                      ),
-                    )
-                  else if (settle > 0)
-                    Opacity(
-                      opacity: settle,
-                      child: Transform.scale(
-                        scale: servedScale,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            for (final (o, shown) in [
-                              (opening, !paper || lifted < 1 ? 1.0 : 0.0),
-                              (served, paper ? lifted : 0.0),
-                            ])
-                              if (shown > 0)
-                                Opacity(
-                                  key: ValueKey(identical(o, served)),
-                                  opacity: shown,
-                                  child: Folded(
-                                    lines: lines,
-                                    count: lines.length,
-                                    product: baked,
-                                    back: back,
-                                    opening: o,
-                                    // It grows into its frame as it settles.
-                                    zoom: zoom,
-                                    contents: pieces,
-                                  ),
-                                ),
-                          ],
-                        ),
-                      ),
+                      lite: lite,
                     ),
                 ],
               );
@@ -614,148 +309,185 @@ class FoldStep implements AnimStep {
       ],
     );
   }
-}
 
-/// The product's [pieces] as the first [count] of the fold [lines] leave
-/// them once folded flat (each side landed, without a finished wrap's
-/// heap): what is under a side pushed ahead of its edge into the middle,
-/// within the part no side took away. The frame a fold ends on, for a step
-/// that goes on from the folded sheet (a roll).
-class FoldedFilling extends StatelessWidget {
-  const FoldedFilling({
-    super.key,
-    required this.pieces,
-    required this.lines,
-    required this.count,
-  });
-
-  final Widget pieces;
-  final List<FoldLine> lines;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final n = count.clamp(0, lines.length);
-    if (n == 0) return pieces;
-    final active = lines.take(n).toList();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final layer = FoldStep._filling(
-          pieces,
-          lines,
-          n,
-          1,
-          1,
-          null,
-          box.biggest,
-        );
-        if (layer == null) return const SizedBox.shrink();
-        return ClipPath(clipper: _RestClip(active), child: layer);
-      },
-    );
-  }
-}
-
-/// The part of the product on [line]'s folding side that earlier folds left.
-class _MovingClip extends CustomClipper<Path> {
-  const _MovingClip(this.line, this.done);
-
-  final FoldLine line;
-  final List<FoldLine> done;
-
-  @override
-  Path getClip(Size size) {
-    var p = line.foldingSide(size);
-    for (final d in done) {
-      p = Path.combine(PathOperation.difference, p, d.foldingSide(size));
-    }
-    return Path.combine(
-      PathOperation.intersect,
-      p,
-      Path()..addRect(Offset.zero & size),
+  /// Bend: lit along the crease, darker towards the free edge, so the
+  /// moving part reads as curved, not as a flat card; with it, darker as it
+  /// turns away from the light by [lift]: both in one layer (each tint over
+  /// the darkening; srcATop shades only its own pixels).
+  static LinearGradient _bend(FoldLine line, double lift) {
+    Alignment at(Offset f) => Alignment(f.dx * 2 - 1, f.dy * 2 - 1);
+    final mid = (line.a + line.b) / 2;
+    final dir = line.b - line.a;
+    final u = dir / dir.distance;
+    final towardFree = Offset(u.dy, -u.dx) * 0.45; // folding side
+    final shade = Colors.black.withValues(alpha: 0.2 * lift);
+    return LinearGradient(
+      begin: at(mid),
+      end: at(mid + towardFree),
+      colors: [
+        for (final c in [
+          const Color(0x40FFF6E6),
+          const Color(0x00000000),
+          Colors.black.withValues(alpha: 0.2 + 0.25 * lift),
+        ])
+          Color.alphaBlend(c, shade),
+      ],
+      stops: const [0, 0.35, 1],
     );
   }
 
-  @override
-  bool shouldReclip(_MovingClip oldClipper) =>
-      oldClipper.line != line || !listEquals(oldClipper.done, done);
-}
+  /// Rounding across the wrap, at [progress] of its full strength.
+  static LinearGradient _rounding(double progress) => LinearGradient(
+    colors: [
+      Colors.black.withValues(alpha: 0.6 * progress),
+      Colors.black.withValues(alpha: 0.13 * progress),
+      Colors.white.withValues(alpha: 0.2 * progress),
+      Colors.black.withValues(alpha: 0.13 * progress),
+      Colors.black.withValues(alpha: 0.63 * progress),
+    ],
+    stops: const [0.2, 0.36, 0.5, 0.64, 0.8],
+  );
 
-/// The part of the product no fold line's folding side covers (the middle).
-class _RestClip extends CustomClipper<Path> {
-  const _RestClip(this.lines, {this.invert = false, this.above});
+  /// On a phone: [child] with [tint] (srcATop, as at full strength) drawn
+  /// once into an image and faded in over it by [amount]; a srcATop tint
+  /// scales with its alpha, so the fade gives (nearly) the tint at
+  /// [amount].
+  static Widget _tintedOver(
+    AnimStepInput input,
+    Widget child,
+    double amount,
+    Shader Function(Rect) tint,
+    List<Object?> inputs,
+  ) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      if (amount > 0)
+        Still(
+          share: input.product,
+          opacity: amount,
+          inputs: inputs,
+          child: Kept(
+            inputs: [...inputs, input.product],
+            child: ShaderMask(
+              blendMode: BlendMode.srcATop,
+              shaderCallback: tint,
+              child: child,
+            ),
+          ),
+        ),
+    ],
+  );
 
-  final List<FoldLine> lines;
+  /// A soft dark copy of [child], for shadows: blurred once (an image),
+  /// its strength animated (on a phone, a spread without a blur, and its
+  /// strength on the image, without a layer).
+  static Widget _shadowOf(
+    AnimStepInput input,
+    bool hasBack,
+    Widget child,
+    double opacity,
+    double blur,
+    List<Object?> inputs,
+  ) {
+    final lite = input.lite;
+    final dark = ColorFiltered(
+      colorFilter: const ColorFilter.mode(Color(0xFF000000), BlendMode.srcIn),
+      child: child,
+    );
+    final image = Still(
+      bleed: blur * 3,
+      share: input.product,
+      opacity: lite ? opacity : 1,
+      inputs: ['shadow', blur, ...inputs],
+      // Kept, so not laid out and captured again every frame.
+      child: Kept(
+        inputs: ['shadow', blur, ...inputs, input.product, hasBack],
+        child: lite
+            ? spreadShadow(blur, dark)
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: dark,
+              ),
+      ),
+    );
+    return lite
+        ? image
+        : Opacity(opacity: opacity.clamp(0.0, 1.0), child: image);
+  }
 
-  /// Only above this height (box pixels), when given.
-  final double? above;
-
-  /// The folding sides instead (within the box).
-  final bool invert;
-
-  @override
-  Path getClip(Size size) {
-    var keep = Path()..addRect(Offset.zero & size);
-    for (final l in lines) {
-      keep = Path.combine(PathOperation.difference, keep, l.foldingSide(size));
-    }
-    if (above case final y?) {
-      keep = Path.combine(
-        PathOperation.intersect,
-        keep,
-        Path()..addRect(Rect.fromLTRB(0, 0, size.width, y)),
+  /// The finished wrap fading in over the last fold by [settle], lifted
+  /// off to be served by [lifted] (at [scale]): the wrap as folded on the
+  /// griddle ([opening]) crossfading to it in its paper ([served]) when it
+  /// has one. On a phone, each wrap's image takes its opacity: no layers.
+  static Widget _finishedWrap({
+    required List<FoldLine> lines,
+    required Widget baked,
+    required Widget? back,
+    required WrapOpening? opening,
+    required WrapOpening? served,
+    required Widget? pieces,
+    required double settle,
+    required double lifted,
+    required double zoom,
+    required double scale,
+    required bool lite,
+  }) {
+    final paper = served?.sleeve != null;
+    final looks = [
+      (opening, !paper || lifted < 1 ? 1.0 : 0.0),
+      (served, paper ? lifted : 0.0),
+    ];
+    if (lite) {
+      return Transform.scale(
+        scale: scale,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final (o, shown) in looks)
+              if (shown > 0)
+                Folded(
+                  key: ValueKey(identical(o, served)),
+                  lines: lines,
+                  count: lines.length,
+                  product: baked,
+                  back: back,
+                  opening: o,
+                  zoom: zoom,
+                  contents: pieces,
+                  lite: true,
+                  opacity: settle * shown,
+                ),
+          ],
+        ),
       );
     }
-    if (!invert) return keep;
-    return Path.combine(
-      PathOperation.difference,
-      Path()..addRect(Offset.zero & size),
-      keep,
+    return Opacity(
+      opacity: settle,
+      child: Transform.scale(
+        scale: scale,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final (o, shown) in looks)
+              if (shown > 0)
+                Opacity(
+                  key: ValueKey(identical(o, served)),
+                  opacity: shown,
+                  child: Folded(
+                    lines: lines,
+                    count: lines.length,
+                    product: baked,
+                    back: back,
+                    opening: o,
+                    // It grows into its frame as it settles.
+                    zoom: zoom,
+                    contents: pieces,
+                  ),
+                ),
+          ],
+        ),
+      ),
     );
   }
-
-  @override
-  bool shouldReclip(_RestClip oldClipper) =>
-      oldClipper.invert != invert ||
-      oldClipper.above != above ||
-      !listEquals(oldClipper.lines, lines);
-}
-
-/// The band [depth] pixels wide on the near (not folding) side of [line],
-/// beside it; or, [outside], everything but that band.
-class _BandClip extends CustomClipper<Path> {
-  const _BandClip(this.line, this.depth, {this.outside = false});
-
-  final FoldLine line;
-  final double depth;
-  final bool outside;
-
-  @override
-  Path getClip(Size size) {
-    final pa = Offset(line.a.dx * size.width, line.a.dy * size.height);
-    final d = Offset(line.b.dx * size.width, line.b.dy * size.height) - pa;
-    final box = Path()..addRect(Offset.zero & size);
-    if (d.distance < 1e-9) return outside ? box : Path();
-    final u = d / d.distance;
-    final n = Offset(u.dy, -u.dx); // towards the folding side
-    final far = size.longestSide * 4;
-    final band = Path()
-      ..addPolygon([
-        pa - u * far,
-        pa + u * far,
-        pa + u * far - n * depth,
-        pa - u * far - n * depth,
-      ], true);
-    return Path.combine(
-      outside ? PathOperation.difference : PathOperation.intersect,
-      box,
-      band,
-    );
-  }
-
-  @override
-  bool shouldReclip(_BandClip oldClipper) =>
-      oldClipper.line != line ||
-      oldClipper.depth != depth ||
-      oldClipper.outside != outside;
 }
