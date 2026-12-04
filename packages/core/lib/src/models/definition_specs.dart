@@ -7,6 +7,7 @@ class BaseSpec {
     required this.rawAssetId,
     this.cookedAssetId,
     this.surface = 1,
+    this.menuCooked = false,
   });
 
   /// Registered shape key (e.g. `circle`), resolved by the builder engine.
@@ -20,11 +21,21 @@ class BaseSpec {
   /// much smaller around the centre, so none lies on the rim. In (0, 1].
   final double surface;
 
+  /// Whether menu cards and previews draw the product on its cooked base
+  /// (e.g. a cheese pan sold baked) instead of the raw one the builder
+  /// starts from. Needs [cookedAssetId]. Default false: the raw base.
+  final bool menuCooked;
+
+  /// The base image menu cards and previews draw the product on.
+  String get menuAssetId =>
+      menuCooked ? (cookedAssetId ?? rawAssetId) : rawAssetId;
+
   factory BaseSpec.fromJson(Json j) => BaseSpec(
     shape: req(j, 'shape'),
     rawAssetId: req(j, 'rawAssetId'),
     cookedAssetId: opt(j, 'cookedAssetId'),
     surface: opt<num>(j, 'surface')?.toDouble() ?? 1,
+    menuCooked: opt<bool>(j, 'menuCooked') ?? false,
   );
 
   Json toJson() => {
@@ -32,6 +43,7 @@ class BaseSpec {
     'rawAssetId': rawAssetId,
     if (cookedAssetId != null) 'cookedAssetId': cookedAssetId,
     if (surface != 1) 'surface': surface,
+    if (menuCooked) 'menuCooked': true,
   };
 
   @override
@@ -40,10 +52,12 @@ class BaseSpec {
       other.shape == shape &&
       other.rawAssetId == rawAssetId &&
       other.cookedAssetId == cookedAssetId &&
-      other.surface == surface;
+      other.surface == surface &&
+      other.menuCooked == menuCooked;
 
   @override
-  int get hashCode => Object.hash(shape, rawAssetId, cookedAssetId, surface);
+  int get hashCode =>
+      Object.hash(shape, rawAssetId, cookedAssetId, surface, menuCooked);
 }
 
 /// Registered placement strategy key plus its parameters (e.g. `scatter`).

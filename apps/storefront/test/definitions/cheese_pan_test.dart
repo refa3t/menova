@@ -39,6 +39,17 @@ void main() {
   BuilderState open(String id) =>
       BuilderState.open(definition: def, product: products['cheese_pan_$id']!);
 
+  test('the menu shows the pan baked; the builder starts from it raw', () {
+    expect(def.base.menuCooked, isTrue);
+    expect(def.base.menuAssetId, 'base_cheese_pan_cooked');
+    expect(open('mixed_cheese').activeBase.rawAssetId, 'base_cheese_pan_raw');
+    // The other categories keep the raw look on the menu.
+    for (final other in ['pizza', 'crepe', 'tortilla']) {
+      final d = CategoryDefinition.fromJson(read('definitions/$other.json'));
+      expect(d.base.menuAssetId, d.base.rawAssetId, reason: other);
+    }
+  });
+
   test('the definition is valid against the files it will upload', () {
     // Before upload_assets.dart writes the manifest, the pan's assets are
     // the files under assets_src/cheese_pan (definitions_test checks the

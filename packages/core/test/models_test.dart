@@ -138,6 +138,28 @@ void main() {
     expect(rim == plain, isFalse);
   });
 
+  test('a base says which look the menu shows (default raw)', () {
+    const raw = BaseSpec(shape: 'circle', rawAssetId: 'r', cookedAssetId: 'c');
+    expect(raw.menuAssetId, 'r');
+    expect(raw.toJson().containsKey('menuCooked'), isFalse);
+    const baked = BaseSpec(
+      shape: 'circle',
+      rawAssetId: 'r',
+      cookedAssetId: 'c',
+      menuCooked: true,
+    );
+    expect(baked.menuAssetId, 'c');
+    expect(BaseSpec.fromJson(viaString(baked.toJson())), baked);
+    expect(baked == raw, isFalse);
+    // Without a cooked image there is nothing else to show.
+    const noCooked = BaseSpec(
+      shape: 'circle',
+      rawAssetId: 'r',
+      menuCooked: true,
+    );
+    expect(noCooked.menuAssetId, 'r');
+  });
+
   test('a mistyped optional number is a FormatException naming it', () {
     Matcher rejects(String field) => throwsA(
       isA<FormatException>().having(
