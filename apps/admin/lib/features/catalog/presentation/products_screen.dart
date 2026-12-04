@@ -7,6 +7,7 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/widgets/admin_app_bar.dart';
 import '../data/catalog_providers.dart';
 import '../domain/availability_changes.dart';
+import '../domain/catalog_check.dart';
 import '../domain/catalog_filters.dart';
 import 'availability_actions.dart';
 import 'catalog_list_widgets.dart';
@@ -61,6 +62,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen>
     final defs = ref.watch(definitionsProvider);
     final assets = ref.watch(assetsProvider).value ?? const {};
     final drafts = ref.watch(draftTargetsProvider);
+    final ingredients = ref.watch(ingredientsProvider).value ?? const {};
     final now = watchNow(all);
     final shown = filterProducts(
       all,
@@ -102,7 +104,13 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen>
             now: now,
             asset: assets[p.imageAssetId],
             title: p.name,
-            subtitle: _subtitle(p, defs[p.categoryId], drafts),
+            subtitle: _subtitle(
+              p,
+              defs[p.categoryId],
+              drafts,
+              ingredients,
+              now,
+            ),
             selected: selected.contains(p.id),
             busy: busy,
             onSelect: (on) => select(p.id, on: on),
@@ -114,9 +122,19 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen>
     );
   }
 
-  /// Its category, prices by size and whether it has a pending draft.
-  String _subtitle(Product p, CategoryDefinition? def, Set<String> drafts) =>
-      '${def?.names['ar'] ?? p.categoryId}'
-      ' · ${AppStrings.prices(sizePrices(p, def))}'
-      '${drafts.contains(records.pathOf(p)) ? ' · ${AppStrings.hasDraft}' : ''}';
+  /// Its category, prices by size, whether it has a pending draft, and why
+  /// guests cannot order it while a non-removable default is stopped.
+  String _subtitle(
+    Product p,
+    CategoryDefinition? def,
+    Set<String> drafts,
+    Map<String, Ingredient> ingredients,
+    DateTime now,
+  ) {
+    final stopped = stoppedEssentialIngredients(p, ingredients, now);
+    return '${def?.names['ar'] ?? p.categoryId}'
+        ' · ${AppStrings.prices(sizePrices(p, def))}'
+        '${drafts.contains(records.pathOf(p)) ? ' · ${AppStrings.hasDraft}' : ''}'
+        '${stopped.isEmpty ? '' : ' · ${AppStrings.essentialStopped(ingredientNames(stopped, ingredients))}'}';
+  }
 }

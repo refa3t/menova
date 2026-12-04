@@ -30,7 +30,8 @@ class ProductPreview extends StatelessWidget {
             product: product,
             selection: selection!,
           );
-    final base = menu.assets[state.activeBase.rawAssetId];
+    // The menu look of the base: raw, or cooked for a category sold baked.
+    final base = menu.assets[state.activeBase.menuAssetId];
     if (strategy == null || base == null) return const SizedBox.shrink();
     // Every default, even one the customer removed (it keeps its spot, so
     // the rest sit where the product page has them), and every choice.

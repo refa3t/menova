@@ -163,4 +163,81 @@ void main() {
       expect(s.nextDayEnd(now), DateTime(2026, 11, 28, 3));
     });
   });
+
+  group('productAvailableAt', () {
+    const cheese = 'cheese';
+    const olive = 'olive';
+    Product pizza({bool cheeseRemovable = false, bool available = true}) =>
+        Product(
+          id: 'p1',
+          categoryId: 'cat_a',
+          name: 'TEMP',
+          description: '',
+          basePrice: 10000,
+          imageAssetId: 'img',
+          defaults: [
+            ProductIngredient(
+              ingredientId: cheese,
+              qty: 1,
+              removable: cheeseRemovable,
+            ),
+            const ProductIngredient(
+              ingredientId: olive,
+              qty: 1,
+              removable: true,
+            ),
+          ],
+          isAvailable: available,
+        );
+    Ingredient ing(String id, {bool available = true, int? until}) =>
+        Ingredient(
+          id: id,
+          name: id,
+          assetId: 'a_$id',
+          extraPrice: 1000,
+          isAvailable: available,
+          unavailableUntil: until,
+        );
+    Map<String, Ingredient> byId(List<Ingredient> all) => {
+      for (final i in all) i.id: i,
+    };
+
+    test('every default on: available', () {
+      final all = byId([ing(cheese), ing(olive)]);
+      expect(productAvailableAt(pizza(), all, now), isTrue);
+      expect(stoppedEssentialIngredients(pizza(), all, now), isEmpty);
+    });
+
+    test('a stopped non-removable default makes the product unavailable', () {
+      final all = byId([ing(cheese, available: false), ing(olive)]);
+      expect(productAvailableAt(pizza(), all, now), isFalse);
+      expect(stoppedEssentialIngredients(pizza(), all, now), [cheese]);
+    });
+
+    test('stopped until a time: unavailable before, available after', () {
+      final all = byId([ing(cheese, until: later), ing(olive)]);
+      expect(productAvailableAt(pizza(), all, now), isFalse);
+      expect(
+        productAvailableAt(pizza(), all, DateTime(2026, 11, 28, 5)),
+        isTrue,
+      );
+    });
+
+    test('a stopped removable default keeps the product available', () {
+      final all = byId([ing(cheese), ing(olive, available: false)]);
+      expect(productAvailableAt(pizza(), all, now), isTrue);
+      final removable = pizza(cheeseRemovable: true);
+      final noCheese = byId([ing(cheese, available: false), ing(olive)]);
+      expect(productAvailableAt(removable, noCheese, now), isTrue);
+    });
+
+    test(
+      'a stopped product stays unavailable; a missing record is no stop',
+      () {
+        final all = byId([ing(cheese), ing(olive)]);
+        expect(productAvailableAt(pizza(available: false), all, now), isFalse);
+        expect(productAvailableAt(pizza(), const {}, now), isTrue);
+      },
+    );
+  });
 }

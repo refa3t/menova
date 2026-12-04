@@ -95,6 +95,30 @@ void main() {
     ]);
   });
 
+  test('a menu showing the cooked base needs a cooked image', () {
+    OptionGroup crust(BaseSpec base) => OptionGroup(
+      id: 'g',
+      name: 'g',
+      defaultChoiceId: 'a',
+      choices: [OptionChoice(id: 'a', name: 'a', base: base)],
+    );
+    const baked = BaseSpec(
+      shape: 'circle',
+      rawAssetId: 'base',
+      cookedAssetId: 'base2',
+      menuCooked: true,
+    );
+    expect(check(def(groups: [crust(baked)])), isEmpty);
+    const noCooked = BaseSpec(
+      shape: 'circle',
+      rawAssetId: 'base',
+      menuCooked: true,
+    );
+    expect(check(def(groups: [crust(noCooked)])), [
+      'optionGroups[0].choices[0].base.menuCooked',
+    ]);
+  });
+
   test('unregistered step or strategy is rejected', () {
     expect(check(def(strategy: 'spiral')), ['placement.strategy']);
     expect(check(def(animation: const [StepSpec(step: 'Fold')])), [

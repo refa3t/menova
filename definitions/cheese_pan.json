@@ -10,7 +10,8 @@
     "shape": "circle",
     "rawAssetId": "base_cheese_pan_raw",
     "cookedAssetId": "base_cheese_pan_cooked",
-    "surface": 0.74
+    "surface": 0.74,
+    "menuCooked": true
   },
   "allowedIngredientIds": [
     "mozzarella",

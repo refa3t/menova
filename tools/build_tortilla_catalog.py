@@ -50,11 +50,20 @@ SHARED = [
 # Reused sweet ingredients (crepe records).
 SWEET_SHARED = ['banana', 'strawberry', 'lotus']
 
-# The pizza's savoury sauces (pesto stays a pizza sauce) and the crepe's
-# sweet sauces, each poured at its own angle across the filling strip
-# (near-upright passes, like the crepe: the strip is narrow).
-SAVORY_SAUCES = [x for x in PIZZA_SAUCES if x[0] != 'pesto_sauce']
-SAVORY_SAUCE_ANGLES = [60, 120, 84, 72, 108, 48, 132, 96]
+# Sauces only the wrap offers (owner, 2026-12-02: tahini, as every
+# shawarma shop does): id, Arabic, English, extra EGP, colour. Priced like
+# the garlic sauce. Icon: tools/process_sauce_assets.py.
+TORTILLA_SAUCES = [
+    ('tahini', 'طحينة', 'Tahini', 10, 0xFFD6BF8E),
+]
+TORTILLA_SAUCE_IDS = [x[0] for x in TORTILLA_SAUCES]
+
+# The pizza's savoury sauces (pesto stays a pizza sauce) with the wrap's own,
+# and the crepe's sweet sauces, each poured at its own angle across the
+# filling strip (near-upright passes, like the crepe: the strip is narrow).
+SAVORY_SAUCES = ([x for x in PIZZA_SAUCES if x[0] != 'pesto_sauce']
+                 + TORTILLA_SAUCES)
+SAVORY_SAUCE_ANGLES = [60, 120, 84, 72, 108, 48, 132, 96, 90]
 SWEET_SAUCE_ANGLES = [48, 132, 94, 77, 103, 68, 112, 86]
 SAUCE_POUR = {'lines': 9, 'lineWidth': 0.04, 'wave': 0.005}
 SAVORY_SAUCE_IDS = [x[0] for x in SAVORY_SAUCES]
@@ -139,9 +148,10 @@ def main() -> None:
         for i in json.load(open(f'tools/seed/{f}_ingredients.json',
                                 encoding='utf-8'))['ingredients']:
             records[i['id']] = i
-    shared = SHARED + SWEET_SHARED + SAUCE_IDS
+    own = NEW_IDS + TORTILLA_SAUCE_IDS
+    shared = SHARED + SWEET_SHARED + [k for k in SAUCE_IDS if k not in own]
     assert all(s in records for s in shared), set(shared) - set(records)
-    assert not set(NEW_IDS) & set(records), set(NEW_IDS) & set(records)
+    assert not set(own) & set(records), set(own) & set(records)
     allowed = SHARED + NEW_IDS + SAVORY_SAUCE_IDS + SWEET_SHARED + SWEET_SAUCE_IDS
     for pid, *_, defaults in PRODUCTS:
         assert set(defaults) <= set(allowed), (pid, set(defaults) - set(allowed))
@@ -284,6 +294,16 @@ def main() -> None:
             'extraPrice': extra * EGP, 'isAvailable': True,
             'sizeMultipliers': {},
         })
+    for k, ar, en, extra, _ in TORTILLA_SAUCES:
+        icon = f'ing_{k}_cup.webp'
+        assert os.path.exists(f'assets_src/tortilla/ingredients/{icon}'), (
+            f'no icon for {k}: run tools/process_sauce_assets.py')
+        ingredients.append({
+            'id': k, 'name': ar, 'names': {'en': en, 'ar': ar},
+            'assetId': f'ing_{k}', 'assetFiles': [icon],
+            'extraPrice': extra * EGP, 'isAvailable': True,
+            'sizeMultipliers': {},
+        })
     dump('tools/seed/tortilla_ingredients.json', {
         '_note': 'Ingredients the tortilla wrap introduces. Shared fillings '
                  'and sauces reuse the pizza and crepe records.',
@@ -317,9 +337,9 @@ def main() -> None:
 
 def write_catalog(records, allowed) -> None:
     names = {k: records[k]['name'] for k in records}
-    names.update({k: ar for k, ar, *_ in NEW_INGREDIENTS})
+    names.update({k: ar for k, ar, *_ in NEW_INGREDIENTS + TORTILLA_SAUCES})
     extra = {k: records[k]['extraPrice'] // EGP for k in records}
-    extra.update({k: e for k, _, _, e, *_ in NEW_INGREDIENTS})
+    extra.update({k: e for k, _, _, e, *_ in NEW_INGREDIENTS + TORTILLA_SAUCES})
     gname = {g: ar for g, ar, _ in GROUPS}
     lines = [
         '# TORTILLA_CATALOG.md — منيو ساندوتش التورتيلا ومكوناته وإضافاته وأسعاره',
@@ -346,7 +366,7 @@ def write_catalog(records, allowed) -> None:
             src, img = 'مشترك مع البيتزا', 'صور البيتزا الحالية'
         lines.append(f'| `{k}` | {names[k]} | {src} | {img} |')
     lines += ['', '## 3) الصوصات والإضافات (أقسام الإضافة)', '',
-              '> الصوصات تُصب سائلة فوق الحشو. الحادق يظهر للتورتيلا الحادق والحلو للحلو، وقسم «إضافات» للحادق. كل إضافة حتى 2 فوق الافتراضي. الصوص والمكوّن المشترك بنفس سعره في البيتزا والكريب.',
+              '> الصوصات تُصب سائلة فوق الحشو. الحادق يظهر للتورتيلا الحادق والحلو للحلو، وقسم «إضافات» للحادق. كل إضافة حتى 2 فوق الافتراضي. الصوص والمكوّن المشترك بنفس سعره في البيتزا والكريب. الطحينة صوص خاص بالتورتيلا (قرار المالك 2026-12-02) بسعر الثومية.',
               '', '| المعرّف | الاسم | القسم | يُعرض مع | السعر |',
               '| --- | --- | --- | --- | --- |']
     for k in SAVORY_SAUCE_IDS:
@@ -373,6 +393,7 @@ def write_catalog(records, allowed) -> None:
               '| `assets_src/tortilla/bases/base_tortilla_cooked.webp` | تورتيلا محمّصة خفيفاً |',
               '| `assets_src/animation/tortilla_back.webp` | الوجه الخارجي (يظهر على اللفة في حركة Roll) |',
               '| `assets_src/tortilla/ingredients/ing_<id>_0N.webp` | المكونات الجديدة، 3 تنويعات لكل مكوّن |',
+              '| `assets_src/tortilla/ingredients/ing_tahini_cup.webp` | أيقونة صوص الطحينة (`tools/process_sauce_assets.py`) |',
               '', 'كل الصور مرسومة بالكود (`tools/process_tortilla_assets.py`) وتُستبدل بصور حقيقية بنفس الاسم دون تعديل كود. سطح الجريل والبخار مشتركان مع الكريب والبيتزا.',
               '', '## 7) الحركة', '',
               'جريل (تسخين) ← طي الجانبين (Fold ×2) ← لف من الحافة السفلية (Roll) ← Swap ← Shrink ← FlyToCart، نحو 4 ثوانٍ. مع «تقليل الحركة»: Swap ثم FlyToCart فقط، والساندوتش ملفوف.', '']

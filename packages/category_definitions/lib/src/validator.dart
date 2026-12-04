@@ -68,6 +68,9 @@ class _DefinitionValidator {
     if (!(b.surface > 0 && b.surface <= 1)) {
       log.add('$path.surface', 'must be in (0, 1]');
     }
+    if (b.menuCooked && b.cookedAssetId == null) {
+      log.add('$path.menuCooked', 'needs a cookedAssetId');
+    }
     final assets = assetIds;
     if (assets == null) return;
     if (!assets.contains(b.rawAssetId)) {

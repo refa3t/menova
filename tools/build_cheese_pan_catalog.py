@@ -175,10 +175,11 @@ def main() -> None:
         'definitionVersion': 1,
         'name': 'طاسة جبنة',
         'names': {'en': 'Cheese pan', 'ar': 'طاسة جبنة'},
-        # The toppings stay inside the pan's inner wall (`surface`).
+        # The toppings stay inside the pan's inner wall (`surface`). The menu
+        # shows the pan baked, as it is served (owner, 2026-12-02).
         'base': {'shape': 'circle', 'rawAssetId': 'base_cheese_pan_raw',
                  'cookedAssetId': 'base_cheese_pan_cooked',
-                 'surface': PAN_SURFACE},
+                 'surface': PAN_SURFACE, 'menuCooked': True},
         'allowedIngredientIds': allowed,
         # Like the pizza: the toppings spread together evenly (`even`), the
         # grated cheese under them and the herbs over them are layers of

@@ -63,6 +63,7 @@ class _CatalogCheckScreenState extends ConsumerState<CatalogCheckScreen> {
     );
     final byId = {for (final p in products) p.id: p};
     final broken = brokenProducts(findings, byId);
+    final stops = essentialStops(products, ingredients, DateTime.now());
 
     return Scaffold(
       appBar: const AdminAppBar(title: Text(AppStrings.catalogCheck)),
@@ -100,6 +101,33 @@ class _CatalogCheckScreenState extends ConsumerState<CatalogCheckScreen> {
                 onPressed: _busy ? null : () => _disable(broken),
                 icon: const Icon(Icons.block),
                 label: const Text(AppStrings.disableBroken),
+              ),
+          ],
+          if (stops.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text(
+              AppStrings.essentialStoppedTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            const Text(AppStrings.essentialStoppedNote),
+            const SizedBox(height: 8),
+            for (final s in stops)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.pause_circle_outline),
+                  title: Text(
+                    '${AppStrings.productLabel}: '
+                    '${s.product.names['ar'] ?? s.product.name}',
+                  ),
+                  subtitle: Text(
+                    AppStrings.essentialStopped(
+                      ingredientNames(s.ingredientIds, ingredients),
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => context.push('/products/${s.product.id}'),
+                ),
               ),
           ],
         ],

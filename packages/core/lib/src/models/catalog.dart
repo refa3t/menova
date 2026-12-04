@@ -13,6 +13,33 @@ bool availableAt({
     (unavailableUntil == null ||
         now.millisecondsSinceEpoch >= unavailableUntil);
 
+/// The non-removable defaults of [product] whose ingredient is stopped at
+/// [now] (owner, 2026-12-02): the product cannot be made without them. A
+/// removable default stopped does not count: the guest can still order the
+/// product, only not add more of it. An ingredient with no record is a
+/// catalog error (`checkCatalog`), not a stop.
+List<String> stoppedEssentialIngredients(
+  Product product,
+  Map<String, Ingredient> ingredientsById,
+  DateTime now,
+) => [
+  for (final d in product.defaults)
+    if (!d.removable)
+      if (ingredientsById[d.ingredientId] case final i?)
+        if (!i.isAvailableAt(now)) d.ingredientId,
+];
+
+/// Whether [product] can be ordered at [now]: available itself, and none of
+/// its non-removable defaults stopped. The one place a product's
+/// availability on the menu, in the cart and at checkout is decided.
+bool productAvailableAt(
+  Product product,
+  Map<String, Ingredient> ingredientsById,
+  DateTime now,
+) =>
+    product.isAvailableAt(now) &&
+    stoppedEssentialIngredients(product, ingredientsById, now).isEmpty;
+
 /// The earliest of [untils] still ahead of [now] (epoch milliseconds), or
 /// null: when the next record stopped until a time comes back by itself.
 int? earliestPendingUntil(Iterable<int?> untils, DateTime now) {

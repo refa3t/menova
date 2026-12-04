@@ -252,6 +252,15 @@ abstract final class AppStrings {
   static const productLabel = 'منتج';
   static const ingredientLabel = 'مكوّن';
   static const disabledDone = 'تم إيقاف المنتجات المخالفة';
+  static const essentialStoppedTitle =
+      'منتجات لا تُطلب الآن لأن مكوّناً أساسياً فيها موقوف';
+  static const essentialStoppedNote =
+      'المكوّن غير القابل للحذف إذا أُوقف يجعل منتجه غير متاح للعملاء حتى يعود المكوّن. شغّل المكوّن لتعود هذه المنتجات.';
+
+  /// Why a product cannot be ordered: its non-removable defaults [names]
+  /// are stopped.
+  static String essentialStopped(List<String> names) =>
+      'مكوّن أساسي موقوف: ${names.join('، ')}';
 
   // Audit log (P3-07).
   static const auditLog = 'سجل التعديلات';
