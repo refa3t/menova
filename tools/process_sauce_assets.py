@@ -3,11 +3,13 @@ sauce itself is poured in code on the product, as a liquid). A small white
 dip cup filled with the sauce, glossy, with its herbs or seeds if any.
 
 Colours come from the sauce tables (SAUCES in tools/build_pizza_catalog.py,
-SWEET_SAUCES in tools/build_crepe_catalog.py), the single source.
+SWEET_SAUCES in tools/build_crepe_catalog.py, TORTILLA_SAUCES in
+tools/build_tortilla_catalog.py), the single source.
 
 Usage (from the repo root): python tools/process_sauce_assets.py
-Writes assets_src/pizza/ingredients/ing_<id>_cup.webp (savoury sauces) and
-assets_src/crepe/ingredients/ing_<id>_cup.webp (sweet sauces), 200 px.
+Writes assets_src/pizza/ingredients/ing_<id>_cup.webp (savoury sauces),
+assets_src/crepe/ingredients/ing_<id>_cup.webp (sweet sauces) and
+assets_src/tortilla/ingredients/ing_<id>_cup.webp (the wrap's own), 200 px.
 """
 import math
 import os
@@ -19,6 +21,7 @@ from PIL import Image, ImageFilter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_crepe_catalog import SWEET_SAUCES  # noqa: E402
 from build_pizza_catalog import SAUCES  # noqa: E402
+from build_tortilla_catalog import TORTILLA_SAUCES  # noqa: E402
 from process_cheese_assets import downscale, save  # noqa: E402
 
 SIZE = 200
@@ -33,6 +36,8 @@ BITS = {
     'honey_mustard': ((156, 104, 24), 34, 0.008),
     'strawberry_sauce': ((244, 206, 130), 20, 0.007),
     'pistachio_sauce': ((88, 116, 40), 28, 0.011),
+    # A few sesame-hull flecks in the smooth tahini.
+    'tahini': ((166, 136, 88), 18, 0.006),
 }
 
 
@@ -97,7 +102,8 @@ def icon(sauce: str, argb: int) -> Image.Image:
 
 
 def main() -> None:
-    for folder, table in (('pizza', SAUCES), ('crepe', SWEET_SAUCES)):
+    for folder, table in (('pizza', SAUCES), ('crepe', SWEET_SAUCES),
+                          ('tortilla', TORTILLA_SAUCES)):
         for key, *_, argb in table:
             save(icon(key, argb),
                  f'assets_src/{folder}/ingredients/ing_{key}_cup.webp')

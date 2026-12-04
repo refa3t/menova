@@ -41,6 +41,7 @@
     "hot_sauce",
     "honey_mustard",
     "cheddar_sauce",
+    "tahini",
     "banana",
     "strawberry",
     "lotus",
@@ -173,6 +174,11 @@
       "lines:cheddar_sauce": 9,
       "lineWidth:cheddar_sauce": 0.04,
       "wave:cheddar_sauce": 0.005,
+      "color:tahini": 4292263822,
+      "angle:tahini": 90,
+      "lines:tahini": 9,
+      "lineWidth:tahini": 0.04,
+      "wave:tahini": 0.005,
       "color:nutella": 4283049492,
       "angle:nutella": 48,
       "lines:nutella": 9,
@@ -226,6 +232,7 @@
       "hot_sauce": "sauce",
       "honey_mustard": "sauce",
       "cheddar_sauce": "sauce",
+      "tahini": "sauce",
       "nutella": "sauce",
       "white_chocolate": "sauce",
       "chocolate_sauce": "sauce",
@@ -249,6 +256,7 @@
     "hot_sauce": 40,
     "honey_mustard": 40,
     "cheddar_sauce": 40,
+    "tahini": 40,
     "nutella": 40,
     "white_chocolate": 40,
     "chocolate_sauce": 40,
@@ -562,7 +570,8 @@
         "ranch_sauce",
         "hot_sauce",
         "honey_mustard",
-        "cheddar_sauce"
+        "cheddar_sauce",
+        "tahini"
       ],
       "productGroupIds": [
         "savory"

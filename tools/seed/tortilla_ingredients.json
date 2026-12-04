@@ -102,6 +102,21 @@
       "extraPrice": 4000,
       "isAvailable": true,
       "sizeMultipliers": {}
+    },
+    {
+      "id": "tahini",
+      "name": "طحينة",
+      "names": {
+        "en": "Tahini",
+        "ar": "طحينة"
+      },
+      "assetId": "ing_tahini",
+      "assetFiles": [
+        "ing_tahini_cup.webp"
+      ],
+      "extraPrice": 1000,
+      "isAvailable": true,
+      "sizeMultipliers": {}
     }
   ]
 }
