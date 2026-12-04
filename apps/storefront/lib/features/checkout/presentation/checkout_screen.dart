@@ -5,7 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/analytics/analytics.dart';
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/time/clock.dart';
+import '../../../core/widgets/back_link.dart';
+import '../../../core/widgets/section_title.dart';
+import '../../../core/widgets/top_bar.dart';
+import '../../../core/widgets/total_row.dart';
+import '../../cart/domain/cart_line_view.dart';
 import '../../cart/presentation/cart_providers.dart';
 import '../../delivery/domain/delivery_quote.dart';
 import '../../delivery/presentation/delivery_controller.dart';
@@ -20,8 +26,10 @@ import 'checkout_controller.dart';
 import 'checkout_providers.dart';
 import 'checkout_state.dart';
 import 'widgets/coupon_field.dart';
+import 'widgets/fulfillment_choice.dart';
+import 'widgets/order_review_card.dart';
+import 'widgets/place_order_button.dart';
 import 'widgets/price_changes_dialog.dart';
-import 'widgets/total_row.dart';
 
 /// Guest checkout (P1-E04). The guest's details are kept on their device.
 class CheckoutScreen extends ConsumerStatefulWidget {
@@ -147,6 +155,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     TotalRow(AppStrings.orderTotal, summary.total, strong: true),
   ];
 
+  void _back() => context.canPop() ? context.pop() : context.go('/cart');
+
   @override
   Widget build(BuildContext context) {
     ref.listen(checkoutProvider, _onState);
@@ -158,7 +168,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           }
         : 0;
     final checkout = ref.watch(checkoutProvider);
-    final sending = checkout is CheckoutSending;
     final cart = ref.watch(cartProvider);
     final menu = ref.watch(menuProvider).value;
     final coupon = couponOf(ref.watch(couponProvider));
@@ -179,120 +188,154 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       _ => null,
     };
 
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= AppLayout.desktop;
+    final gutter = AppLayout.gutter(width);
+
+    final details = <Widget>[
+      SectionTitle(icon: Icons.person_outline, title: AppStrings.yourDetails),
+      TextFormField(
+        controller: _name,
+        textInputAction: TextInputAction.next,
+        autofillHints: const [AutofillHints.name],
+        decoration: InputDecoration(labelText: AppStrings.name),
+        validator: (v) => message(GuestValidation.name(v ?? '')),
+      ),
+      const SizedBox(height: 10),
+      TextFormField(
+        controller: _phone,
+        keyboardType: TextInputType.phone,
+        textDirection: TextDirection.ltr,
+        autofillHints: const [AutofillHints.telephoneNumber],
+        decoration: InputDecoration(labelText: AppStrings.phone),
+        validator: (v) => message(GuestValidation.phone(v ?? '')),
+      ),
+      SectionTitle(
+        icon: Icons.shopping_bag_outlined,
+        title: AppStrings.fulfillment,
+      ),
+      // Pickup and delivery (owner decision, OWNER_INPUTS 4).
+      FulfillmentChoice(
+        value: _fulfillment,
+        onChanged: (f) => setState(() => _fulfillment = f),
+      ),
+      if (_fulfillment == Fulfillment.delivery) ...[
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _address,
+          minLines: 2,
+          maxLines: 4,
+          autofillHints: const [AutofillHints.fullStreetAddress],
+          decoration: InputDecoration(labelText: AppStrings.address),
+          validator: (v) =>
+              message(GuestValidation.address(v ?? '', _fulfillment)),
+        ),
+        const SizedBox(height: 10),
+        DeliveryLocation(state: delivery),
+      ],
+    ];
+    final views = menu == null
+        ? const <CartLineView>[]
+        : [for (final l in cart.lines) CartLineView.resolve(l, menu)];
+    final review = <Widget>[
+      SectionTitle(
+        icon: Icons.receipt_long_outlined,
+        title: AppStrings.yourOrderOf(cart.itemCount),
+      ),
+      OrderReviewCard(
+        lines: views,
+        notes: TextFormField(
+          controller: _notes,
+          maxLength: 300,
+          minLines: 1,
+          maxLines: 3,
+          decoration: InputDecoration(labelText: AppStrings.orderNotes),
+        ),
+        coupon: CouponField(
+          basis: summary?.basis,
+          applied: summary?.applied,
+          feePending: _fulfillment == Fulfillment.delivery && fee == null,
+        ),
+        totals: [if (summary != null) ..._totals(summary)],
+      ),
+    ];
+    final button = PlaceOrderButton(
+      state: checkout,
+      total: summary?.total,
+      onPressed: cart.lines.isEmpty ? null : _confirm,
+    );
+    final title = Text(AppStrings.checkout, style: AppText.pageTitle);
+
     return Scaffold(
-      appBar: AppBar(title: Text(AppStrings.checkout)),
+      appBar: TopBar(onBack: _back),
       body: Form(
         key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _name,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.name],
-              decoration: InputDecoration(labelText: AppStrings.name),
-              validator: (v) => message(GuestValidation.name(v ?? '')),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              textDirection: TextDirection.ltr,
-              autofillHints: const [AutofillHints.telephoneNumber],
-              decoration: InputDecoration(labelText: AppStrings.phone),
-              validator: (v) => message(GuestValidation.phone(v ?? '')),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              AppStrings.fulfillment,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 8),
-            // Pickup and delivery (owner decision, OWNER_INPUTS 4).
-            SegmentedButton<Fulfillment>(
-              segments: [
-                ButtonSegment(
-                  value: Fulfillment.pickup,
-                  label: Text(AppStrings.pickup),
-                ),
-                ButtonSegment(
-                  value: Fulfillment.delivery,
-                  label: Text(AppStrings.delivery),
-                ),
-              ],
-              selected: {_fulfillment},
-              onSelectionChanged: (s) => setState(() => _fulfillment = s.first),
-            ),
-            if (_fulfillment == Fulfillment.delivery) ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _address,
-                minLines: 2,
-                maxLines: 4,
-                autofillHints: const [AutofillHints.fullStreetAddress],
-                decoration: InputDecoration(labelText: AppStrings.address),
-                validator: (v) =>
-                    message(GuestValidation.address(v ?? '', _fulfillment)),
-              ),
-              const SizedBox(height: 12),
-              DeliveryLocation(state: delivery),
-            ],
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _notes,
-              maxLength: 300,
-              minLines: 1,
-              maxLines: 3,
-              decoration: InputDecoration(labelText: AppStrings.orderNotes),
-            ),
-            const SizedBox(height: 8),
-            CouponField(
-              basis: summary?.basis,
-              applied: summary?.applied,
-              feePending: _fulfillment == Fulfillment.delivery && fee == null,
-            ),
-            const SizedBox(height: 8),
-            if (summary != null) ..._totals(summary),
-            const SizedBox(height: 4),
-            Text(
-              AppStrings.paymentCash,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (checkout is CheckoutPending)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    AppStrings.pendingSend,
-                    textAlign: TextAlign.center,
+        child: wide
+            ? Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppLayout.maxWidth,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 32),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              BackLink(
+                                label: AppStrings.backToCart,
+                                onTap: _back,
+                              ),
+                              const SizedBox(height: 6),
+                              title,
+                              ...details,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 28),
+                        SizedBox(
+                          width: AppLayout.summaryWidth + 60,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 52),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ...review,
+                                const SizedBox(height: 12),
+                                button,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              FilledButton(
-                onPressed: cart.lines.isEmpty || sending ? null : _confirm,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                ),
-                child: Text(switch (checkout) {
-                  CheckoutSending(checking: true) => AppStrings.checkingOrder,
-                  CheckoutSending() => AppStrings.sendingOrder,
-                  CheckoutPending() => AppStrings.retrySend,
-                  _ => AppStrings.confirmOrder,
-                }),
+              )
+            : ListView(
+                padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 16),
+                children: [title, ...details, ...review],
               ),
-            ],
-          ),
-        ),
       ),
+      bottomNavigationBar: wide
+          ? null
+          : Container(
+              decoration: const BoxDecoration(
+                color: AppColors.page,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 14),
+                  child: button,
+                ),
+              ),
+            ),
     );
   }
 }

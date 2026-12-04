@@ -11,9 +11,24 @@ abstract final class AppColors {
   static const text = Color(0xFF2E1B16);
   static const textMuted = Color(0xFF7A6660);
 
-  /// An added ingredient's chip ("+ Pepperoni x2", screens proposal a).
-  static const extraFill = Color(0xFFFFF6F4);
-  static const extraBorder = Color(0xFFEBC9C3);
+  // Added with the cart and checkout designs (P0-08).
+  static const primaryDark = Color(0xFF8E2A23);
+
+  /// Tinted background and border of a selected card or an "extra" chip.
+  static const primaryTint = Color(0xFFFFF6F4);
+  static const primaryTintBorder = Color(0xFFEBC9C3);
+
+  /// Soft ring around the current step.
+  static const primaryRing = Color(0xFFF3D9D5);
+  static const done = Color(0xFF2E7D32);
+  static const doneTint = Color(0xFFE5F3E6);
+  static const error = Color(0xFFB3261E);
+  static const errorTint = Color(0xFFFDE7E4);
+
+  /// An added ingredient's chip ("+ Pepperoni x2", screens proposal a):
+  /// the same tint as a selected card.
+  static const extraFill = primaryTint;
+  static const extraBorder = primaryTintBorder;
 }
 
 abstract final class AppRadii {
@@ -35,6 +50,32 @@ abstract final class AppLayout {
   static const tablet = 700.0;
 
   static double gutter(double width) => width < tablet ? 16 : 32;
+
+  /// Width of the side summary on two-column pages (cart, checkout).
+  static const summaryWidth = 360.0;
+
+  /// Max width of a single reading column (order confirmation).
+  static const readingWidth = 640.0;
+}
+
+/// Text sizes from the approved screen designs.
+abstract final class AppText {
+  static const pageTitle = TextStyle(
+    fontSize: 26,
+    fontWeight: FontWeight.w800,
+    color: AppColors.text,
+  );
+  static const sectionTitle = TextStyle(
+    fontSize: 17,
+    fontWeight: FontWeight.w700,
+    color: AppColors.text,
+  );
+  static const total = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w800,
+    color: AppColors.text,
+  );
+  static const muted = TextStyle(fontSize: 13, color: AppColors.textMuted);
 }
 
 ThemeData buildAppTheme() {

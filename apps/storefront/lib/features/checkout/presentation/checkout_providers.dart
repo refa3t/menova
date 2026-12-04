@@ -1,6 +1,8 @@
+import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/storage/storage_providers.dart';
+import '../../delivery/presentation/delivery_providers.dart';
 import '../data/guest_storage.dart';
 import '../data/pending_request_store.dart';
 import '../domain/guest_identity.dart';
@@ -22,4 +24,11 @@ final pendingRequestStoreProvider = Provider<PendingRequestStore>(
 
 final guestStorageProvider = Provider<GuestStorage>(
   (ref) => GuestStorage(ref.watch(keyValueStoreProvider)),
+);
+
+/// The store's delivery rates, for the hint on the delivery choice. A
+/// generic hint shows while loading or if they cannot be read.
+final deliveryRatesProvider = FutureProvider.autoDispose<DeliverySettings>(
+  (ref) async =>
+      (await ref.watch(storeSettingsRepositoryProvider).load()).delivery,
 );

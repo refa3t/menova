@@ -1,133 +1,118 @@
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/panel_card.dart';
+import 'widgets/order_header.dart';
+import 'widgets/order_steps.dart';
+import 'widgets/ordered_items_card.dart';
+import 'widgets/status_cards.dart';
 
-/// Order confirmation and tracking (P1-E09): the reference number and the
-/// order and payment statuses shown separately (CLAUDE.md 5.3).
+/// Order confirmation and tracking (P1-E09, P0-08 c): the reference number,
+/// order and payment statuses shown separately (CLAUDE.md 5.3), the live
+/// steps, where it goes and what was ordered, from the frozen snapshot.
 class OrderStatusView extends StatelessWidget {
   const OrderStatusView({super.key, required this.order});
 
   final Order order;
 
-  /// The normal lifecycle, in order. `cancelled` is shown on its own.
-  static const _flow = [
-    OrderStatus.newOrder,
-    OrderStatus.accepted,
-    OrderStatus.preparing,
-    OrderStatus.ready,
-    OrderStatus.outForDelivery,
-    OrderStatus.completed,
-  ];
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final steps = order.customer.fulfillment == Fulfillment.pickup
-        ? _flow.where((s) => s != OrderStatus.outForDelivery).toList()
-        : _flow;
-    final current = steps.indexOf(order.status);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(AppStrings.orderReference, style: theme.textTheme.bodyMedium),
-        SelectableText(
-          AppStrings.shortReference(order.id),
-          textDirection: TextDirection.ltr,
-          style: theme.textTheme.headlineMedium,
-        ),
-        const SizedBox(height: 16),
-        Row(
+    final cancelled = order.status == OrderStatus.cancelled;
+    final customer = order.customer;
+    final delivery = customer.fulfillment == Fulfillment.delivery;
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = AppLayout.gutter(width);
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppLayout.readingWidth),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24),
           children: [
-            Expanded(
-              child: _StatusChip(
-                label: AppStrings.orderStatusLabel,
-                value: AppStrings.orderStatus(order.status),
-                color: order.status == OrderStatus.cancelled
-                    ? theme.colorScheme.error
-                    : theme.colorScheme.primary,
+            OrderHeader(orderId: order.id, cancelled: cancelled),
+            const SizedBox(height: 12),
+            StatusCards(order: order),
+            const SizedBox(height: 12),
+            if (cancelled)
+              PanelCard(
+                borderColor: AppColors.error,
+                child: Text(
+                  AppStrings.orderCancelled,
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              )
+            else
+              PanelCard(
+                padding: const EdgeInsets.fromLTRB(6, 14, 6, 12),
+                child: Column(
+                  children: [
+                    OrderSteps(order: order),
+                    const SizedBox(height: 8),
+                    Text(
+                      AppStrings.liveUpdates,
+                      textAlign: TextAlign.center,
+                      style: AppText.muted.copyWith(fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            PanelCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        delivery
+                            ? Icons.delivery_dining_outlined
+                            : Icons.storefront_outlined,
+                        size: 20,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          delivery
+                              ? AppStrings.deliveryTo
+                              : AppStrings.pickupFromRestaurant,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (delivery && customer.address != null)
+                    Text(
+                      [
+                        customer.address!,
+                        if (customer.distanceMeters case final m?)
+                          AppStrings.deliveryDistance(m),
+                      ].join(' · '),
+                      style: const TextStyle(color: AppColors.textMuted),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _StatusChip(
-                label: AppStrings.paymentStatusLabel,
-                value: AppStrings.paymentStatus(order.paymentStatus),
-                color: theme.colorScheme.secondary,
+            const SizedBox(height: 12),
+            OrderedItemsCard(order: order),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: () => context.go('/'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                backgroundColor: AppColors.card,
+                foregroundColor: AppColors.text,
               ),
+              child: Text(AppStrings.backToMenu),
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        if (order.status == OrderStatus.cancelled)
-          Text(
-            AppStrings.orderCancelled,
-            style: TextStyle(color: theme.colorScheme.error),
-          )
-        else
-          for (final (i, s) in steps.indexed)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                i <= current
-                    ? Icons.check_circle
-                    : Icons.radio_button_unchecked,
-                color: i <= current
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.outline,
-              ),
-              title: Text(
-                AppStrings.orderStatus(s),
-                style: i == current
-                    ? const TextStyle(fontWeight: FontWeight.w700)
-                    : null,
-              ),
-            ),
-        const Divider(height: 32),
-        Row(
-          children: [
-            Text(AppStrings.subtotal),
-            const Spacer(),
-            Text(
-              AppStrings.price(order.total),
-              style: theme.textTheme.titleMedium,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        border: Border.all(color: color),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(color: color, fontWeight: FontWeight.w700),
-          ),
-        ],
       ),
     );
   }

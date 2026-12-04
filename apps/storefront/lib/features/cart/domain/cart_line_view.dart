@@ -39,6 +39,13 @@ class CartLineView {
   /// Live price for the line quantity; frozen only at order confirmation.
   final PriceBreakdown? price;
 
+  /// The price of one item, for "EGP 110 each" (display only; the line
+  /// total is rounded once, so this is the line total shared out).
+  Piasters? get unitPrice => switch (price) {
+    final p? when line.qty > 0 => (p.total / line.qty).round(),
+    _ => null,
+  };
+
   static CartLineView resolve(CartLine line, Menu menu) {
     final found = menu.findProduct(line.selection.productId);
     if (found == null) return CartLineView(line: line, available: false);
