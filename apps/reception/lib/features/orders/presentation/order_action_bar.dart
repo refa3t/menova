@@ -3,14 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/order_transitions.dart';
 import 'order_providers.dart';
 
-/// Buttons for the next allowed status and for payment (P1-F04, P1-F05).
+/// Buttons for the next allowed status (P1-F04), full width with cancel
+/// in outlined red, then [trailing] (the print button); payment actions
+/// (P1-F05) on a lighter second row so they are not confused with status.
 class OrderActionBar extends ConsumerStatefulWidget {
-  const OrderActionBar({super.key, required this.order});
+  const OrderActionBar({super.key, required this.order, this.trailing});
 
   final Order order;
+
+  /// Shown at the end of the status row.
+  final Widget? trailing;
 
   @override
   ConsumerState<OrderActionBar> createState() => _OrderActionBarState();
@@ -56,21 +62,37 @@ class _OrderActionBarState extends ConsumerState<OrderActionBar> {
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final statuses = nextStatuses(order);
+    final payments = nextPaymentStatuses(order.paymentStatus);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final s in nextStatuses(order))
-          _StatusButton(
-            status: s,
-            onPressed: _busy ? null : () => _setStatus(s),
-          ),
-        for (final p in nextPaymentStatuses(order.paymentStatus))
-          TextButton(
-            onPressed: _busy ? null : () => _setPayment(p),
-            style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-            child: Text(AppStrings.markPayment(p)),
+        Row(
+          children: [
+            for (final s in statuses) ...[
+              Expanded(
+                child: _StatusButton(
+                  status: s,
+                  onPressed: _busy ? null : () => _setStatus(s),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            if (widget.trailing case final t?)
+              statuses.isEmpty ? Expanded(child: t) : t,
+          ],
+        ),
+        if (payments.isNotEmpty)
+          Wrap(
+            spacing: 4,
+            children: [
+              for (final p in payments)
+                TextButton(
+                  onPressed: _busy ? null : () => _setPayment(p),
+                  style: TextButton.styleFrom(minimumSize: minTouch),
+                  child: Text(AppStrings.markPayment(p)),
+                ),
+            ],
           ),
       ],
     );
@@ -78,6 +100,7 @@ class _OrderActionBarState extends ConsumerState<OrderActionBar> {
 }
 
 /// A filled button for moving forward; an outlined red one for cancelling.
+/// The label shrinks rather than wraps in a narrow column.
 class _StatusButton extends StatelessWidget {
   const _StatusButton({required this.status, required this.onPressed});
 
@@ -86,20 +109,27 @@ class _StatusButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = Text(AppStrings.actionFor(status));
+    final label = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(AppStrings.actionFor(status)),
+    );
     if (status == OrderStatus.cancelled) {
       return OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(44, 44),
-          foregroundColor: Theme.of(context).colorScheme.error,
+          minimumSize: minTouch,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          foregroundColor: AppColors.error,
         ),
         child: label,
       );
     }
     return FilledButton(
       onPressed: onPressed,
-      style: FilledButton.styleFrom(minimumSize: const Size(44, 44)),
+      style: FilledButton.styleFrom(
+        minimumSize: minTouch,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+      ),
       child: label,
     );
   }

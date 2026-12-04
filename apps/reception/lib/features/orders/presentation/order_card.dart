@@ -2,8 +2,10 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/delivery_check.dart';
 import '../domain/order_verification.dart';
+import 'kitchen_marks.dart';
 import 'order_card_header.dart';
 import 'order_customer_details.dart';
 import 'order_item_details.dart';
@@ -11,12 +13,14 @@ import 'order_labels.dart';
 import 'order_review_banners.dart';
 import 'order_totals.dart';
 
-/// Kitchen order card (P1-F03, FR-OR-03): size and options, kept defaults,
-/// added extras, and removed defaults as "بدون X" in a distinct colour, plus
-/// notes and pickup or delivery details. Reads only frozen order data.
+/// Kitchen order card (P1-F03, FR-OR-03, design P0-08): size and options,
+/// kept defaults, added extras, and removed defaults as "بدون X" in a
+/// distinct red block, plus notes and pickup or delivery details. Reads only
+/// frozen order data. The card grows with its content.
 ///
-/// On the board it starts compact (header, warnings, item titles, total and
-/// actions) and [onToggleExpanded] opens the full details.
+/// On the board it starts compact (header, warnings, item titles with their
+/// extras and "بدون X", total and actions) and [onToggleExpanded] opens the
+/// full details.
 class OrderCard extends StatelessWidget {
   const OrderCard({
     super.key,
@@ -42,7 +46,7 @@ class OrderCard extends StatelessWidget {
   /// loads.
   final DeliveryCheck? deliveryCheck;
 
-  /// Status and payment actions (P1-F04, P1-F05).
+  /// Status, payment and print actions (P1-F04, P1-F05, P1-F06).
   final Widget? actions;
 
   /// Wait-time badge shown in the header; null to hide it.
@@ -54,46 +58,74 @@ class OrderCard extends StatelessWidget {
   /// Shows a details toggle when set.
   final VoidCallback? onToggleExpanded;
 
-  BorderSide _border(ColorScheme scheme) {
-    if (needsReview(verification, deliveryCheck)) {
-      return BorderSide(color: scheme.error, width: 3);
-    }
-    if (highlight) return BorderSide(color: scheme.primary, width: 3);
-    return BorderSide.none;
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: _border(Theme.of(context).colorScheme),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OrderCardHeader(order: order, timer: timer),
-            OrderReviewBanners(
-              verification: verification,
-              deliveryCheck: deliveryCheck,
-            ),
-            const SizedBox(height: 4),
-            if (expanded) _Details(order: order) else _Summary(order: order),
-            if (onToggleExpanded != null)
-              _DetailsToggle(expanded: expanded, onPressed: onToggleExpanded!),
-            const Divider(height: 24),
-            OrderTotals(order: order, breakdown: expanded),
-            if (actions != null) ...[const Divider(height: 24), actions!],
-          ],
-        ),
+    return _CardFrame(
+      flagged: needsReview(verification, deliveryCheck),
+      highlight: highlight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OrderCardHeader(order: order, timer: timer),
+          OrderReviewBanners(
+            verification: verification,
+            deliveryCheck: deliveryCheck,
+          ),
+          if (expanded) _Details(order: order) else _Summary(order: order),
+          if (onToggleExpanded != null)
+            _DetailsToggle(expanded: expanded, onPressed: onToggleExpanded!),
+          const SizedBox(height: 4),
+          OrderTotals(order: order, breakdown: expanded),
+          if (actions != null) ...[const SizedBox(height: 10), actions!],
+        ],
       ),
     );
   }
 }
 
-/// The compact view: the guest's name and the item titles.
+/// White card with a thin border; a 3px red border when a re-check failed,
+/// or a 3px brand border with a soft glow for a newly arrived order.
+class _CardFrame extends StatelessWidget {
+  const _CardFrame({
+    required this.flagged,
+    required this.highlight,
+    required this.child,
+  });
+
+  final bool flagged;
+  final bool highlight;
+  final Widget child;
+
+  BorderSide get _side {
+    if (flagged) return const BorderSide(color: AppColors.error, width: 3);
+    if (highlight) return const BorderSide(color: AppColors.primary, width: 3);
+    return const BorderSide(color: AppColors.border);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AppRadii.card);
+    return DecoratedBox(
+      key: ValueKey(
+        flagged ? 'card-flagged' : (highlight ? 'card-new' : 'card-plain'),
+      ),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: highlight && !flagged
+            ? const [BoxShadow(color: AppColors.newGlow, spreadRadius: 4)]
+            : null,
+      ),
+      child: Material(
+        color: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: radius, side: _side),
+        child: Padding(padding: const EdgeInsets.all(12), child: child),
+      ),
+    );
+  }
+}
+
+/// The compact view: each item's title, extras and "بدون X", then the
+/// guest's name.
 class _Summary extends StatelessWidget {
   const _Summary({required this.order});
 
@@ -101,19 +133,23 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.titleSmall;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(order.customer.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        const Divider(height: 16),
-        for (final item in order.items) Text(item.title, style: style),
+        for (final item in order.items) OrderItemSummary(item: item),
+        const SizedBox(height: 6),
+        Text(
+          order.customer.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+        ),
       ],
     );
   }
 }
 
-/// The full view: customer details, every item and the order's notes.
+/// The full view: every item, the order's notes and the guest's details.
 class _Details extends StatelessWidget {
   const _Details({required this.order});
 
@@ -124,13 +160,9 @@ class _Details extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OrderCustomerDetails(customer: order.customer),
-        const Divider(height: 24),
         for (final item in order.items) OrderItemDetails(item: item),
-        if (order.notesLabel case final notes?) ...[
-          const SizedBox(height: 8),
-          Text(notes, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ],
+        if (order.notesLabel case final notes?) NoteBox(notes),
+        OrderCustomerDetails(customer: order.customer),
       ],
     );
   }
@@ -148,7 +180,7 @@ class _DetailsToggle extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: TextButton.icon(
         onPressed: onPressed,
-        style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+        style: TextButton.styleFrom(minimumSize: minTouch),
         icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
         label: Text(expanded ? AppStrings.hideDetails : AppStrings.showDetails),
       ),

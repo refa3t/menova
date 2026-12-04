@@ -1,11 +1,12 @@
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/strings/app_strings.dart';
+import 'order_tag.dart';
 
-/// The card's top: reference, wait timer, print button, and chips for the
-/// order status, the payment status and the fulfillment.
+/// The card's top (P0-08): the reference in large digits, tags for pickup
+/// or delivery, the payment and the order status, and the wait timer at the
+/// end.
 class OrderCardHeader extends StatelessWidget {
   const OrderCardHeader({super.key, required this.order, this.timer});
 
@@ -16,54 +17,32 @@ class OrderCardHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Text(
-              AppStrings.reference(order.id),
-              textDirection: TextDirection.ltr,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const Spacer(),
-            ?timer,
-            IconButton(
-              tooltip: AppStrings.print,
-              onPressed: () => context.push('/ticket/${order.id}'),
-              icon: const Icon(Icons.print_outlined),
-            ),
-          ],
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                AppStrings.reference(order.id),
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  height: 1.1,
+                ),
+              ),
+              OrderTag.fulfillment(order.customer.fulfillment),
+              OrderTag.payment(order.paymentStatus),
+              OrderTag.status(order.status),
+            ],
+          ),
         ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            _Chip(AppStrings.orderStatus(order.status)),
-            _Chip(AppStrings.paymentStatus(order.paymentStatus)),
-            _Chip(AppStrings.fulfillment(order.customer.fulfillment)),
-          ],
-        ),
+        if (timer != null) ...[const SizedBox(width: 8), timer!],
       ],
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(label, style: theme.textTheme.labelMedium),
     );
   }
 }

@@ -69,6 +69,17 @@ abstract final class AppStrings {
     PaymentStatus.refunded => 'مسترد',
   };
 
+  static String paymentMethod(PaymentMethod m) => switch (m) {
+    PaymentMethod.cash => 'نقداً',
+  };
+
+  /// "غير مدفوع · نقداً": what the driver or cashier collects.
+  static String paymentLine(PaymentStatus s, PaymentMethod m) =>
+      '${paymentStatus(s)} · ${paymentMethod(m)}';
+
+  /// A local time and day as "14:32 · 2026/11/20".
+  static String stamp(DateTime d) => '${time(d)} · ${day(d)}';
+
   static const printTicket = 'تذكرة المطبخ';
   static const print = 'طباعة';
   static const printAgain = 'طباعة مرة أخرى';

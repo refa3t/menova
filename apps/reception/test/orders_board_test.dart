@@ -75,14 +75,15 @@ void main() {
       for (final c in BoardColumn.values) {
         expect(find.byKey(ValueKey('column-${c.name}')), findsOneWidget);
       }
-      expect(
-        find.text(AppStrings.withCount(AppStrings.columnIncoming, 2)),
-        findsOneWidget,
+      Finder inColumn(String column, String text) => find.descendant(
+        of: find.byKey(ValueKey('column-$column')),
+        matching: find.text(text),
       );
-      expect(
-        find.text(AppStrings.withCount(AppStrings.columnKitchen, 2)),
-        findsOneWidget,
-      );
+      expect(inColumn('incoming', AppStrings.columnIncoming), findsOneWidget);
+      expect(inColumn('incoming', '2'), findsOneWidget);
+      expect(inColumn('kitchen', AppStrings.columnKitchen), findsOneWidget);
+      expect(inColumn('kitchen', '2'), findsOneWidget);
+      expect(inColumn('ready', '1'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('column-kitchen')),
@@ -230,10 +231,19 @@ void main() {
     expect(find.text('1 × TEMP pizza'), findsOneWidget);
     expect(find.text('actions'), findsOneWidget);
     expect(find.text(AppStrings.price(11500)), findsOneWidget);
-    expect(find.text('${AppStrings.without} زيتون'), findsNothing);
+    // The kitchen sees extras and "without" before opening the card.
+    expect(find.text('${AppStrings.without} زيتون'), findsOneWidget);
+    expect(find.text('+ جبنة · + فلفل'), findsOneWidget);
+    expect(find.textContaining(AppStrings.includes), findsNothing);
+    expect(find.textContaining('TEMP note'), findsNothing);
+    expect(find.text('TEMP address'), findsNothing);
     await tester.tap(find.text(AppStrings.showDetails));
     await tester.pump();
     expect(find.text('${AppStrings.without} زيتون'), findsOneWidget);
+    expect(find.text('+ جبنة'), findsOneWidget);
+    expect(find.textContaining(AppStrings.includes), findsOneWidget);
+    expect(find.textContaining('TEMP note'), findsOneWidget);
+    expect(find.text('TEMP address'), findsOneWidget);
     expect(find.text(AppStrings.hideDetails), findsOneWidget);
   });
 }

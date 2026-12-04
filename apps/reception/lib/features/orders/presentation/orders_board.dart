@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/order_board.dart';
 
 /// Below this width the board shows one column at a time, as tabs.
@@ -74,21 +75,15 @@ class _Columns extends StatelessWidget {
                 vertical: gap,
               ),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(16),
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadii.column),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                    child: Text(
-                      AppStrings.withCount(
-                        boardColumnTitle(c),
-                        board[c]!.length,
-                      ),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                  _ColumnHeader(
+                    title: boardColumnTitle(c),
+                    count: board[c]!.length,
                   ),
                   Expanded(
                     child: _OrderList(
@@ -104,6 +99,53 @@ class _Columns extends StatelessWidget {
     );
     if (columnWidth == fit) return row;
     return SingleChildScrollView(scrollDirection: Axis.horizontal, child: row);
+  }
+}
+
+/// A column's title in bold with its order count in a dark pill.
+class _ColumnHeader extends StatelessWidget {
+  const _ColumnHeader({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: AppStrings.withCount(title, count),
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
+              decoration: BoxDecoration(
+                color: AppColors.text,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -164,9 +206,9 @@ class _OrderList extends StatelessWidget {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
       itemCount: orders.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) => KeyedSubtree(
         key: ValueKey(orders[i].id),
         child: cardBuilder(context, orders[i]),

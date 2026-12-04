@@ -18,7 +18,12 @@ extension OrderItemLabels on OrderItem {
       qty > 1 ? '+ ${ingredientName(id)} ×$qty' : '+ ${ingredientName(id)}';
 
   /// "بدون X" for a removed default.
-  String withoutLabel(String id) => '${AppStrings.without} ${ingredientName(id)}';
+  String withoutLabel(String id) =>
+      '${AppStrings.without} ${ingredientName(id)}';
+
+  /// The extras on one line, "+ Cheese ×2 · + Ranch"; empty when none.
+  String get extrasLine =>
+      [for (final e in extras.entries) extraLabel(e.key, e.value)].join(' · ');
 
   /// The guest's note on this item; null when there is none.
   String? get notesLabel => selection.notes.isEmpty
@@ -28,6 +33,13 @@ extension OrderItemLabels on OrderItem {
 
 /// Labels for an order's frozen details.
 extension OrderLabels on Order {
+  /// True when the total needs its parts: a delivery fee or a discount.
+  bool get hasBreakdown => deliveryFee > 0 || offer != null;
+
+  /// "غير مدفوع · نقداً".
+  String get paymentLine =>
+      AppStrings.paymentLine(paymentStatus, paymentMethod);
+
   /// The guest's note on the whole order; null when there is none.
   String? get notesLabel =>
       notes.isEmpty ? null : '${AppStrings.orderNotes}: $notes';
