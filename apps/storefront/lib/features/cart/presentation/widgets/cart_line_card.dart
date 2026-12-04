@@ -179,12 +179,13 @@ class _Actions extends ConsumerWidget {
     );
     return Row(
       mainAxisSize: spread ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         QtyStepper(
           qty: line.qty,
           onChanged: (q) => cart.setQty(line.lineId, q),
         ),
-        if (spread) const Spacer() else const SizedBox(width: 8),
+        const SizedBox(width: 8),
         Flexible(
           child: FittedBox(
             fit: BoxFit.scaleDown,
