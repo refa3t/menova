@@ -111,6 +111,15 @@ abstract final class AppStrings {
   static String get maxQtyReached =>
       _t('Maximum reached for this topping', 'وصلت للحد الأقصى لهذا المكوّن');
   static String get reset => _t('Reset', 'إعادة الضبط');
+  static String get yourChanges => _t('Your changes', 'تعديلاتك');
+
+  /// A choice and its extra price, e.g. "Medium · +EGP 60".
+  static String choiceWithExtra(String name, int piasters) =>
+      '$name · +${price(piasters)}';
+
+  /// An added ingredient, with its extra quantity when above one.
+  static String addedIngredient(String name, int qty) =>
+      qty > 1 ? '+ $name ×$qty' : '+ $name';
   static String get name => _t('Name', 'الاسم');
   static String get fulfillment => _t('How do you want it?', 'طريقة الاستلام');
   static String get pickup => _t('Pick up', 'استلام من المطعم');

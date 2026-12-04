@@ -4,15 +4,20 @@ import 'package:flutter/material.dart';
 import '../../../../core/strings/app_strings.dart';
 
 /// Size selector (P1-C01). Renders nothing when the category has no sizes.
+/// A size that costs more shows its difference ("Medium · +EGP 60").
 class SizeSelector extends StatelessWidget {
   const SizeSelector({
     super.key,
     required this.sizes,
     required this.selectedId,
     required this.onSelected,
+    this.extraOf,
   });
 
   final List<SizeOption> sizes;
+
+  /// The product's extra price for a size (piasters); shown when > 0.
+  final int Function(String sizeId)? extraOf;
   final String? selectedId;
   final ValueChanged<String> onSelected;
 
@@ -21,7 +26,14 @@ class SizeSelector extends StatelessWidget {
     if (sizes.isEmpty) return const SizedBox.shrink();
     return _Chips(
       items: [
-        for (final s in sizes) (s.id, AppStrings.localized(s.name, s.names)),
+        for (final s in sizes)
+          (
+            s.id,
+            _withExtra(
+              AppStrings.localized(s.name, s.names),
+              extraOf?.call(s.id),
+            ),
+          ),
       ],
       selectedId: selectedId,
       onSelected: onSelected,
@@ -63,11 +75,10 @@ class OptionGroupSelector extends StatelessWidget {
             for (final c in group.choices)
               (
                 c.id,
-                switch (extraOf?.call(c.id) ?? 0) {
-                  > 0 && final extra =>
-                    '${AppStrings.localized(c.name, c.names)} · +${AppStrings.price(extra)}',
-                  _ => AppStrings.localized(c.name, c.names),
-                },
+                _withExtra(
+                  AppStrings.localized(c.name, c.names),
+                  extraOf?.call(c.id),
+                ),
               ),
           ],
           selectedId: selectedId,
@@ -77,6 +88,12 @@ class OptionGroupSelector extends StatelessWidget {
     );
   }
 }
+
+/// A choice's label, with its extra price when it costs more.
+String _withExtra(String name, int? extra) => switch (extra ?? 0) {
+  > 0 && final extra => AppStrings.choiceWithExtra(name, extra),
+  _ => name,
+};
 
 class _Chips extends StatelessWidget {
   const _Chips({
