@@ -103,4 +103,35 @@ void main() {
     expect(menu.cardImageUrl(product('p1'), def), 'https://x/base_a');
     expect(menu.cardImageUrl(product('p2'), def), 'https://x/final_p2');
   });
+
+  test('a category sold baked shows its cooked base on the menu', () {
+    const baked = CategoryDefinition(
+      id: 'cat_a',
+      definitionVersion: 1,
+      name: 'A',
+      base: BaseSpec(
+        shape: 'circle',
+        rawAssetId: 'base_a',
+        cookedAssetId: 'base_a_cooked',
+        menuCooked: true,
+      ),
+      allowedIngredientIds: [],
+      placement: PlacementSpec(strategy: 'scatter'),
+      constraints: CustomizationConstraints(maxQty: 2),
+      sizes: [],
+      optionGroups: [],
+      animation: [],
+      assetSpecs: {},
+    );
+    final menu = Menu.assemble(
+      definitions: {'cat_a': baked},
+      contents: const [],
+      products: const [],
+      ingredients: const [],
+      assets: [asset('base_a'), asset('base_a_cooked')],
+    );
+    expect(menu.cardImageUrl(product('p1'), baked), 'https://x/base_a_cooked');
+    // The raw look stays the default (pizza, crepe).
+    expect(menu.cardImageUrl(product('p1'), def), 'https://x/base_a');
+  });
 }

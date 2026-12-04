@@ -83,14 +83,20 @@ class Menu {
   bool ingredientAvailable(String id) =>
       ingredients[id]?.isAvailableAt(at) ?? false;
 
+  /// Whether [product] can be ordered at [at] (`productAvailableAt`: a
+  /// stopped non-removable default makes it unavailable).
+  bool productAvailable(Product product) =>
+      productAvailableAt(product, ingredients, at);
+
   /// The product's final image, or its category base until one exists.
   String? cardImageUrl(Product product, CategoryDefinition definition) =>
       assets[product.imageAssetId]?.secureUrl ??
-      assets[definition.base.rawAssetId]?.secureUrl;
+      assets[definition.base.menuAssetId]?.secureUrl;
 
   /// Assembles the menu from raw collections at [now] (default: the
   /// current time). Categories without a valid bundled definition never
-  /// show (fail-closed), nor do products unavailable at [now].
+  /// show (fail-closed), nor do products unavailable at [now] (themselves
+  /// stopped, or one of their non-removable defaults).
   factory Menu.assemble({
     required Map<String, CategoryDefinition> definitions,
     required List<CategoryContent> contents,
@@ -105,6 +111,7 @@ class Menu {
             .where((c) => c.isVisible && definitions.containsKey(c.categoryId))
             .toList()
           ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    final ingredientsById = {for (final i in ingredients) i.id: i};
     final next = earliestPendingUntil([
       for (final p in products)
         if (p.isAvailable) p.unavailableUntil,
@@ -121,13 +128,14 @@ class Menu {
                 products
                     .where(
                       (p) =>
-                          p.categoryId == c.categoryId && p.isAvailableAt(at),
+                          p.categoryId == c.categoryId &&
+                          productAvailableAt(p, ingredientsById, at),
                     )
                     .toList()
                   ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder)),
           ),
       ],
-      ingredients: {for (final i in ingredients) i.id: i},
+      ingredients: ingredientsById,
       assets: {for (final a in assets) a.id: a},
       at: at,
       nextAvailabilityChange: next == null
