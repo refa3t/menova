@@ -327,6 +327,75 @@ abstract final class AppStrings {
   static String get perfCopy => _t('Copy', 'نسخ');
   static String get perfCopied => _t('Results copied', 'تم نسخ النتائج');
 
+  // Cart, checkout and order confirmation (P0-08 approved designs).
+  static String get back => _t('Back', 'رجوع');
+  static String get yourCart => _t('Your cart', 'سلتك');
+  static String itemCount(int n) => _t(
+    n == 1 ? '1 item' : '$n items',
+    n == 1
+        ? 'صنف واحد'
+        : n == 2
+        ? 'صنفان'
+        : n <= 10
+        ? '$n أصناف'
+        : '$n صنفاً',
+  );
+  static String extraLabel(String name, int qty) =>
+      qty > 1 ? '+ $name ×$qty' : '+ $name';
+  static String withoutLabel(String name) => '$without $name';
+  static String eachPrice(int piasters) =>
+      _t('${price(piasters)} each', '${price(piasters)} للواحد');
+  static String get deliveryAndCoupon =>
+      _t('Delivery fee and coupon', 'رسوم التوصيل والكوبون');
+  static String get atCheckout => _t('at checkout', 'عند إتمام الطلب');
+  static String get totalSoFar => _t('Total so far', 'الإجمالي حتى الآن');
+  static String get orderSummary => _t('Order summary', 'ملخص الطلب');
+  static String itemsOf(int n) => _t('Items ($n)', 'الأصناف ($n)');
+  static String withAmount(String label, int piasters) =>
+      '$label · ${price(piasters)}';
+  static String qtyTimes(int qty, String name) => '$qty × $name';
+  static String get yourDetails => _t('Your details', 'بياناتك');
+  static String yourOrderOf(int n) =>
+      _t('Your order (${itemCount(n)})', 'طلبك (${itemCount(n)})');
+  static String get pickupHint => _t('From the restaurant', 'من المطعم');
+  static String deliveryHint(int perKm, int minFee) => _t(
+    '${price(perKm)} per km, from ${price(minFee)}',
+    '${price(perKm)} لكل كم، من ${price(minFee)}',
+  );
+  static String get deliveryHintGeneric =>
+      _t('Priced by road distance', 'حسب مسافة الطريق');
+  static String get orderReceived => _t('Order received', 'تم استلام طلبك');
+  static String get keepReference => _t(
+    'Keep it for any call to the restaurant',
+    'احتفظ به لأي تواصل مع المطعم',
+  );
+  static String get cashOnDelivery =>
+      _t('Cash on delivery', 'نقداً عند التوصيل');
+  static String get cashAtPickup => _t('Cash at pickup', 'نقداً عند الاستلام');
+  static String get liveUpdates => _t(
+    'Updates live, no need to refresh',
+    'تتحدث تلقائياً، بلا حاجة لإعادة التحميل',
+  );
+  static String get deliveryTo => _t('Delivery to', 'التوصيل إلى');
+  static String get pickupFromRestaurant =>
+      _t('Pick up from the restaurant', 'استلام من المطعم');
+
+  /// A step of the order progress; pickup ends with "Picked up".
+  static String orderStep(OrderStatus s, Fulfillment f) {
+    final pickup = f == Fulfillment.pickup;
+    return switch (s) {
+      OrderStatus.newOrder => _t('Received', 'وصل الطلب'),
+      OrderStatus.accepted => _t('Accepted', 'تم القبول'),
+      OrderStatus.preparing => _t('Preparing', 'التحضير'),
+      OrderStatus.ready =>
+        pickup ? _t('Ready for pickup', 'جاهز للاستلام') : _t('Ready', 'جاهز'),
+      OrderStatus.outForDelivery => _t('On the way', 'في الطريق'),
+      OrderStatus.completed =>
+        pickup ? _t('Picked up', 'تم الاستلام') : _t('Delivered', 'تم التسليم'),
+      OrderStatus.cancelled => _t('Cancelled', 'ملغي'),
+    };
+  }
+
   /// Display-only formatting of an amount in piasters as EGP.
   static String price(int piasters) {
     final pounds = piasters / 100;

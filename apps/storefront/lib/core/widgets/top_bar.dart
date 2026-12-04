@@ -18,6 +18,7 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     this.onSearch,
     this.cartKey,
     this.onMenuTap,
+    this.onBack,
   });
 
   final NavItem? active;
@@ -31,6 +32,10 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
   /// Scrolls to the menu on the home page; otherwise navigates home.
   final VoidCallback? onMenuTap;
 
+  /// When given, narrow screens show a back arrow in place of the drawer
+  /// button (cart and checkout pages).
+  final VoidCallback? onBack;
+
   @override
   Size get preferredSize => const Size.fromHeight(72);
 
@@ -39,6 +44,32 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= AppLayout.desktop;
     final gutter = AppLayout.gutter(width);
+    final logo = InkWell(
+      onTap: () => context.go('/'),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.local_pizza, color: AppColors.primary, size: 30),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                AppStrings.appTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.text,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Material(
       color: AppColors.page,
       child: SafeArea(
@@ -51,38 +82,30 @@ class TopBar extends StatelessWidget implements PreferredSizeWidget {
           padding: EdgeInsets.symmetric(horizontal: gutter),
           child: Row(
             children: [
-              if (!wide && Scaffold.maybeOf(context)?.hasDrawer == true)
+              if (!wide && onBack != null)
+                IconButton(
+                  tooltip: AppStrings.back,
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: onBack,
+                )
+              else if (!wide && Scaffold.maybeOf(context)?.hasDrawer == true)
                 IconButton(
                   tooltip: AppStrings.navMenu,
                   icon: const Icon(Icons.menu),
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
-              InkWell(
-                onTap: () => context.go('/'),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.local_pizza,
-                        color: AppColors.primary,
-                        size: 30,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppStrings.appTitle,
-                        style: const TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.text,
-                        ),
-                      ),
-                    ],
+              // On narrow screens the logo gives way (ellipsis) before the
+              // cart and language buttons do.
+              if (wide)
+                logo
+              else
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: logo,
                   ),
                 ),
-              ),
-              const Spacer(),
+              if (wide) const Spacer(),
               if (wide)
                 for (final item in NavItem.values)
                   _NavLink(

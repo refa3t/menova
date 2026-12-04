@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/delivery_quote.dart';
 import 'delivery_controller.dart';
 
@@ -22,11 +23,10 @@ class DeliveryLocation extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(deliveryProvider.notifier);
-    final theme = Theme.of(context);
     final (String? info, bool error) = switch (state) {
       DeliveryQuoted(:final quote) => (
         '${AppStrings.deliveryDistance(quote.distanceMeters)} · '
-            '${AppStrings.deliveryFee}: ${AppStrings.price(quote.fee)}',
+            '${AppStrings.deliveryFee} ${AppStrings.price(quote.fee)}',
         false,
       ),
       DeliveryFailed(:final error) => (_errorText(error), true),
@@ -58,12 +58,29 @@ class DeliveryLocation extends ConsumerWidget {
         if (info != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              info,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: error ? theme.colorScheme.error : null,
-              ),
-            ),
+            child: error
+                ? Text(info, style: const TextStyle(color: AppColors.error))
+                : Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.panel),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check,
+                          size: 18,
+                          color: AppColors.done,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(info)),
+                      ],
+                    ),
+                  ),
           ),
       ],
     );
