@@ -2,10 +2,12 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../../core/theme/app_theme.dart';
 import 'order_labels.dart';
 
-/// The order's total, preceded by the subtotal, discount and delivery fee
-/// when [breakdown] is on and there is a discount or a fee.
+/// The order's total in bold under a rule, preceded by the subtotal,
+/// discount and delivery fee when [breakdown] is on and the order has a
+/// discount or a fee.
 class OrderTotals extends StatelessWidget {
   const OrderTotals({super.key, required this.order, this.breakdown = true});
 
@@ -14,8 +16,7 @@ class OrderTotals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showBreakdown =
-        breakdown && (order.deliveryFee > 0 || order.offer != null);
+    final showBreakdown = breakdown && order.hasBreakdown;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -26,15 +27,22 @@ class OrderTotals extends StatelessWidget {
           if (order.deliveryFee > 0)
             _Amount(AppStrings.deliveryFee, order.deliveryFee),
         ],
-        Row(
-          children: [
-            const Text(AppStrings.total),
-            const Spacer(),
-            Text(
-              AppStrings.price(order.total),
-              style: Theme.of(context).textTheme.titleMedium,
+        Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 8),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            child: Row(
+              children: [
+                const Text(AppStrings.total),
+                const Spacer(),
+                Text(AppStrings.price(order.total)),
+              ],
             ),
-          ],
+          ),
         ),
       ],
     );
@@ -52,12 +60,15 @@ class _Amount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(child: Text(label)),
-        const SizedBox(width: 8),
-        Text('${minus ? '− ' : ''}${AppStrings.price(amount)}'),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          const SizedBox(width: 8),
+          Text('${minus ? '− ' : ''}${AppStrings.price(amount)}'),
+        ],
+      ),
     );
   }
 }

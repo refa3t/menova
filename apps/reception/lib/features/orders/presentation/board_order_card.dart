@@ -9,6 +9,7 @@ import 'order_action_bar.dart';
 import 'order_card.dart';
 import 'order_providers.dart';
 import 'order_timer_badge.dart';
+import 'print_ticket_button.dart';
 
 /// One order on the live board: its card with the wait timer, the price and
 /// delivery re-checks, and the staff actions. Tapping toggles the details.
@@ -45,7 +46,10 @@ class BoardOrderCard extends ConsumerWidget {
         deliveryCheck: deliveryKey == null
             ? null
             : ref.watch(deliveryCheckProvider(deliveryKey)).value,
-        actions: OrderActionBar(order: order),
+        actions: OrderActionBar(
+          order: order,
+          trailing: PrintTicketButton(orderId: order.id),
+        ),
       ),
     );
   }
