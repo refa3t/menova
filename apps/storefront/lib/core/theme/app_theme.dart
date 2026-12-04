@@ -10,6 +10,10 @@ abstract final class AppColors {
   static const border = Color(0xFFEFE3DC);
   static const text = Color(0xFF2E1B16);
   static const textMuted = Color(0xFF7A6660);
+
+  /// An added ingredient's chip ("+ Pepperoni x2", screens proposal a).
+  static const extraFill = Color(0xFFFFF6F4);
+  static const extraBorder = Color(0xFFEBC9C3);
 }
 
 abstract final class AppRadii {

@@ -4,16 +4,19 @@ import 'package:product_builder/product_builder.dart';
 
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../builder_changes.dart';
 import '../builder_ingredients.dart';
 import '../builder_providers.dart';
 import 'builder_section.dart';
+import 'change_chips.dart';
 import 'choice_selectors.dart';
 import 'ingredient_grid.dart';
 import 'notes_field.dart';
 
-/// The product's name, description and price, and every control that
-/// changes what is built: size, options, ingredients, add-ons, notes and
-/// reset. A refused change is reported in a snack bar.
+/// The product's name, description and price with reset beside it and
+/// the guest's changes under it, and every control that changes what is
+/// built: size, options, ingredients, add-ons and notes. A refused change
+/// is reported in a snack bar.
 class ProductDetails extends StatelessWidget {
   const ProductDetails({
     super.key,
@@ -50,15 +53,33 @@ class ProductDetails extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        if (price case final price?)
-          Text(
-            AppStrings.price(price.total),
-            style: const TextStyle(
-              fontSize: 30,
-              fontWeight: FontWeight.w800,
-              color: AppColors.primary,
+        Row(
+          children: [
+            Expanded(
+              child: switch (price) {
+                final price? => Text(
+                  AppStrings.price(price.total),
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+                null => const SizedBox.shrink(),
+              },
             ),
-          ),
+            // Shown only when modified, beside the price so it needs no
+            // scrolling (screens proposal a).
+            if (state.isModified)
+              TextButton.icon(
+                onPressed: controller.reset,
+                icon: const Icon(Icons.restart_alt),
+                label: Text(AppStrings.reset),
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+              ),
+          ],
+        ),
+        ChangeChips(changes: BuilderChanges.of(state, ingredients.menu)),
         if (def.sizes.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(top: 20),
@@ -74,6 +95,7 @@ class ProductDetails extends StatelessWidget {
               child: SizeSelector(
                 sizes: def.sizes,
                 selectedId: state.selection.sizeId,
+                extraOf: (id) => product.sizeDeltas[id] ?? 0,
                 onSelected: (id) => report(controller.selectSize(id)),
               ),
             ),
@@ -110,15 +132,6 @@ class ProductDetails extends StatelessWidget {
             onChanged: controller.setNotes,
           ),
         ),
-        if (state.isModified)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: controller.reset,
-              icon: const Icon(Icons.restart_alt),
-              label: Text(AppStrings.reset),
-            ),
-          ),
       ],
     );
   }
